@@ -1,3 +1,4 @@
+
 import { 
   LayoutDashboard, 
   LineChart, 
@@ -268,6 +269,9 @@ export interface BillingRecord {
   dispatchType?: 'FINISHED_GOODS' | 'VENDOR_MATERIAL';
   recipientType?: 'CUSTOMER' | 'VENDOR';
   taxMode?: 'WITH_GST' | 'WITHOUT_GST';
+  nextFollowUpDate?: string;
+  previouslyProcessedAmount?: number;
+  remainingBalance?: number;
 }
 
 export interface BillingLineItem {

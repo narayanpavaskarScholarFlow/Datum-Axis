@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo } from 'react';
@@ -51,9 +52,13 @@ export function ShopFloorOverview({ orders, machines, billing, permissions, isMa
 
     const poValue = billing.filter(r => r.type === 'purchase_order').reduce((acc, r) => acc + (r.amount || 0), 0);
 
-    const totalInvoiced = billing.filter(r => r.type === 'invoice').reduce((acc, r) => acc + (r.amount || 0), 0);
-    const totalPayments = billing.filter(r => r.type === 'inward_payment').reduce((acc, r) => acc + (r.amount || 0), 0);
-    const outstanding = totalInvoiced - totalPayments;
+    // DYNAMIC OUTSTANDING PROTOCOL: Sum of all calculated pending balances per invoice
+    const outstanding = invoices.reduce((invoiceAcc, invoice) => {
+      const totalReceived = billing
+        .filter(r => r.type === 'inward_payment' && r.sourceDocId === invoice.id && (r.status === 'Paid' || r.status === 'Authorized' || r.status === 'Completed'))
+        .reduce((paymentAcc, r) => paymentAcc + (r.amount || 0), 0);
+      return invoiceAcc + Math.max(0, (invoice.amount || 0) - totalReceived);
+    }, 0);
 
     const pendingInvoices = billing.filter(r => r.type === 'invoice' && r.status === 'Pending').length;
 
