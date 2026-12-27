@@ -63,7 +63,11 @@ import {
   FileSpreadsheet,
   Users,
   ShieldAlert,
-  CircleDot
+  CircleDot,
+  CalendarCheck,
+  Loader2,
+  FileDown,
+  Image as ImageIcon
 } from 'lucide-react';
 import { 
   Customer, 
@@ -101,7 +105,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { parseISO, isValid, isAfter, startOfToday, differenceInDays, format } from 'date-fns';
-import { calculateAgingBucket } from './reports/aging-utils';
 
 function numberToWords(num: number): string {
   if (num === 0) return "RUPEES ZERO ONLY";
@@ -412,7 +415,7 @@ const RevisionHistoryDialog = ({
     <Dialog open={isHistoryOpen} onOpenChange={setIsHistoryOpen}>
       <DialogContent className="max-w-md w-full bg-white border-none shadow-2xl rounded-none p-0 overflow-hidden">
         <DialogHeader className="p-6 bg-slate-900 text-white flex flex-row items-center gap-4 shrink-0">
-          <RevisionIcon className="h-8 w-8 text-primary" />
+          <History className="h-8 w-8 text-primary" />
           <div>
             <DialogTitle className="text-xl font-display font-black uppercase tracking-tight">Revision History</DialogTitle>
             <DialogDescription className="text-white/40 font-bold uppercase text-[8px] tracking-widest mt-1">{historyBaseNumber}</DialogDescription>
@@ -706,7 +709,7 @@ const FullPageEditor = ({
         </div>
         <div className="flex gap-3">
           {parseInt(formData.revisionNumber || '0') === 0 && !readOnly && isExisting && <Button className="bg-primary text-slate-900 h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={onCreateRevision}><Copy className="h-4 w-4" /> Create Revision</Button>}
-          {parseInt(formData.revisionNumber || '0') > 0 && <Button variant="outline" className="bg-white/5 border-white/10 text-white hover:bg-white/10 rounded-xl px-6 h-10 font-bold uppercase text-[9px] tracking-widest" onClick={() => { setHistoryBaseNumber(formData.parentNumber || formData.number || null); setIsHistoryOpen(true); }}><RevisionIcon className="h-4 w-4 mr-2" /> History</Button>}
+          {parseInt(formData.revisionNumber || '0') > 0 && <Button variant="outline" className="bg-white/5 border-white/10 text-white hover:bg-white/10 rounded-xl px-6 h-10 font-bold uppercase text-[9px] tracking-widest" onClick={() => { setHistoryBaseNumber(formData.parentNumber || formData.number || null); setIsHistoryOpen(true); }}><History className="h-4 w-4 mr-2" /> History</Button>}
           <Button disabled={isGeneratingPDF} className="bg-white/10 border-white/20 text-white h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleExportPDF}>{isGeneratingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} PDF</Button>
           {!readOnly && (
             <>
@@ -1148,7 +1151,7 @@ const FullPageEditor = ({
                   <div className="space-y-4">
                     {(formData.additionalChargesList || []).map((charge, cIdx) => (
                       <div key={charge.id || cIdx} className="grid grid-cols-12 gap-2 items-end">
-                        <div className="col-span-5"><Select disabled={readOnly || !!formData.sourceDocId} value={charge.type ?? 'TRANSPORT'} onValueChange={(val: any)=>handleUpdateCharge(cIdx, {type: val})}><SelectTrigger className="h-9 text-[10px] bg-slate-50 border-none rounded-lg"><SelectValue /></SelectTrigger><SelectContent className="rounded-lg shadow-xl"><SelectItem value="TRANSPORT" className="text-[10px] font-bold uppercase">TRANSPORT</SelectItem><SelectItem value="PACKING" className="text-[10px] font-bold uppercase">PACKING</SelectItem><SelectItem value="LIFTING" className="text-[10px] font-bold uppercase">LIFTING</SelectItem><SelectItem value="OTHER" className="text-[10px] font-bold uppercase">OTHER</SelectItem></SelectContent></Select></div>
+                        <div className="col-span-5"><Select disabled={readOnly || !!formData.sourceDocId} value={charge.type ?? 'TRANSPORT'} onValueChange={(val: any) => handleUpdateCharge(cIdx, {type: val})}><SelectTrigger className="h-9 text-[10px] bg-slate-50 border-none rounded-lg"><SelectValue /></SelectTrigger><SelectContent className="rounded-lg shadow-xl"><SelectItem value="TRANSPORT" className="text-[10px] font-bold uppercase">TRANSPORT</SelectItem><SelectItem value="PACKING" className="text-[10px] font-bold uppercase">PACKING</SelectItem><SelectItem value="LIFTING" className="text-[10px] font-bold uppercase">LIFTING</SelectItem><SelectItem value="OTHER" className="text-[10px] font-bold uppercase">OTHER</SelectItem></SelectContent></Select></div>
                         <div className="col-span-5"><Input disabled={readOnly || !!formData.sourceDocId} className="h-9 text-[10px] bg-slate-50 border-none rounded-lg text-center font-bold" type="number" value={charge.amount ?? 0} onChange={e => handleUpdateCharge(cIdx, {amount: Number(e.target.value)})} /></div>
                         <div className="col-span-2"><Button disabled={readOnly || !!formData.sourceDocId} variant="ghost" size="icon" onClick={() => handleRemoveCharge(cIdx)}><X className="h-4 w-4 text-red-500" /></Button></div>
                       </div>
@@ -1167,7 +1170,12 @@ const FullPageEditor = ({
                     <div className="flex justify-between items-center text-[11px] font-bold text-slate-400 uppercase"><span>SUBTOTAL (GROSS)</span><span>₹ {(totalBaseVal ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>
                     {showDiscount && (<div className="flex justify-between items-center text-[11px] font-bold text-rose-400 uppercase tracking-widest"><span>TOTAL DISCOUNT (-)</span><span>- ₹ {(totalDiscountVal ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>)}
                     <div className="flex justify-between items-center text-[11px] font-bold text-slate-400 uppercase"><span>TAXABLE VALUE (NET)</span><span>₹ {(totalQuotationVal ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>
-                    {isGstApplicable && (<div className="flex justify-between items-center text-[11px] font-bold text-slate-500 uppercase"><span>GST MATRIX</span><span>₹ {(totalTax ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>)}
+                    {isGstApplicable && (
+                      <div className="flex justify-between items-center text-[11px] font-bold text-slate-500 uppercase">
+                        <span>GST MATRIX</span>
+                        <span>₹ {(totalTax ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span>
+                      </div>
+                    )}
                     <div className="bg-[#FFFDE7] dark:bg-slate-800/80 p-6 -mx-8 flex justify-between items-center border-y-2 border-[#001F3D] dark:border-primary shadow-inner"><span className="text-sm font-black uppercase text-[#001F3D] dark:text-primary ml-4">GRAND TOTAL</span><span className="text-2xl font-display font-black text-[#001F3D] dark:text-primary mr-4">₹ {(grandTotal ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>
                     <div className="pt-4 space-y-1 animate-in fade-in duration-500"><p className="text-[9px] font-black uppercase text-slate-300 tracking-[0.2em]">Amount in Words</p><p className="text-[14px] font-bold uppercase text-slate-500 leading-relaxed whitespace-pre-wrap">{numberToWords(grandTotal || 0)}</p></div>
                   </div>
@@ -1553,10 +1561,16 @@ export function BillingManagement({
                   {initialTab === 'inward_payment' && <TabsTrigger value="outstanding" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">Outstanding Matrix</TabsTrigger>}
                 </TabsList>
               ) : <div />}
-              {activeView === 'ledger' && (initialTab !== 'quotation') && <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black"><PlusIcon className="h-4 w-4" /> NEW {initialTab.toUpperCase()}</Button>}
+              {activeView === 'ledger' && (initialTab !== 'quotation') && (
+                <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black">
+                  <Plus className="h-4 w-4" /> NEW {initialTab.toUpperCase()}
+                </Button>
+              )}
               {activeView === 'ledger' && (initialTab === 'quotation') && (
                 <div className="ml-auto">
-                  <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black"><PlusIcon className="h-4 w-4" /> NEW {initialTab.toUpperCase()}</Button>
+                  <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black">
+                    <Plus className="h-4 w-4" /> NEW {initialTab.toUpperCase()}
+                  </Button>
                 </div>
               )}
             </div>
@@ -1668,7 +1682,7 @@ export function BillingManagement({
                                 <TableCell className="text-center"><Badge variant="outline" className="text-[8px] font-bold uppercase">{invoice.paymentStatus}</Badge></TableCell>
                                 <TableCell className="text-right px-8">
                                    <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all">
-                                      <Button variant="outline" size="sm" className="h-8 rounded-none font-black text-[8px] uppercase tracking-widest gap-2 bg-white" onClick={() => handleSendReminder(invoice)}><MessageCircle className="h-3 w-3" /> Remind</Button>
+                                      <Button variant="outline" size="sm" className="h-8 rounded-none font-black text-[8px] uppercase tracking-widest gap-2 bg-white" onClick={() => handleSendReminder(invoice)}><MessageCircleMore className="h-3 w-3" /> Remind</Button>
                                       <Button className="h-8 rounded-none bg-[#001F3D] text-white font-black text-[8px] uppercase tracking-widest gap-2" onClick={() => { setEditingRecordId(invoice.id); setFormData(invoice); handleOpenForm('inward_payment'); }}><PlusCircle className="h-3 w-3" /> Record Balance</Button>
                                    </div>
                                 </TableCell>
