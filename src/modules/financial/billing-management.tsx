@@ -447,10 +447,6 @@ const RevisionHistoryDialog = ({
   );
 };
 
-/**
- * Institutional Billing Governance Node
- * Central Matrix for Quotations, Invoices, Orders and Payments.
- */
 const FullPageEditor = ({
   formData,
   setFormData,
@@ -704,16 +700,9 @@ const FullPageEditor = ({
           </div>
         </div>
         <div className="flex gap-3">
-          {parseInt(formData.revisionNumber || '0') === 0 && !readOnly && isExisting && (
-            <Button 
-              className="bg-primary text-slate-900 h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" 
-              onClick={onCreateRevision}
-            >
-              <Copy className="h-4 w-4" /> Create Revision
-            </Button>
-          )}
+          {parseInt(formData.revisionNumber || '0') === 0 && !readOnly && isExisting && <Button className="bg-primary text-slate-900 h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={onCreateRevision}><Copy className="h-4 w-4" /> Create Revision</Button>}
           {parseInt(formData.revisionNumber || '0') > 0 && <Button variant="outline" className="bg-white/5 border-white/10 text-white hover:bg-white/10 rounded-xl px-6 h-10 font-bold uppercase text-[9px] tracking-widest" onClick={() => { setHistoryBaseNumber(formData.parentNumber || formData.number || null); setIsHistoryOpen(true); }}><RevisionIcon className="h-4 w-4 mr-2" /> History</Button>}
-          <Button disabled={isGeneratingPDF} className="bg-white/10 border-white/20 text-white h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={() => handleExportPDF()}>{isGeneratingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} PDF</Button>
+          <Button disabled={isGeneratingPDF} className="bg-white/10 border-white/20 text-white h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleExportPDF}>{isGeneratingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} PDF</Button>
           {!readOnly && (
             <>
               <Button disabled={isSaving} className="bg-[#00E5A8] hover:bg-emerald-600 text-[#001F3D] h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleSaveAndPrint}>{isSaving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Printer className="h-4 w-4" />} Save & Print</Button>
@@ -978,12 +967,12 @@ const FullPageEditor = ({
                               <SelectTrigger className="h-9 border-none bg-slate-50 rounded-lg text-[10px] font-bold">
                                 <SelectValue />
                               </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="0">0%</SelectItem>
-                                <SelectItem value="5">5%</SelectItem>
-                                <SelectItem value="12">12%</SelectItem>
-                                <SelectItem value="18">18%</SelectItem>
-                                <SelectItem value="28">28%</SelectItem>
+                              <SelectContent className="rounded-xl shadow-xl">
+                                <SelectItem value="0" className="text-[10px] font-bold uppercase py-2">0%</SelectItem>
+                                <SelectItem value="5" className="text-[10px] font-bold uppercase py-2">5%</SelectItem>
+                                <SelectItem value="12" className="text-[10px] font-bold uppercase py-2">12%</SelectItem>
+                                <SelectItem value="18" className="text-[10px] font-bold uppercase py-2">18%</SelectItem>
+                                <SelectItem value="28" className="text-[10px] font-bold uppercase py-2">28%</SelectItem>
                               </SelectContent>
                             </Select>
                           </td>
@@ -1007,8 +996,8 @@ const FullPageEditor = ({
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-lg shadow-xl">
-                                  <SelectItem value="percentage">%</SelectItem>
-                                  <SelectItem value="amount">Amt</SelectItem>
+                                  <SelectItem value="percentage" className="text-[10px] font-bold uppercase py-2">%</SelectItem>
+                                  <SelectItem value="amount" className="text-[10px] font-bold uppercase py-2">Amt</SelectItem>
                                 </SelectContent>
                               </Select>
                             </div>
@@ -1349,7 +1338,7 @@ export function BillingManagement({
 
           if (orderSnap?.exists()) {
             const orderData = orderSnap.data() as Order;
-            // Friendly Duplicate Protection
+            // Concurrency Duplicate Check
             if (orderData.isInvoiced && orderData.status !== 'REWORK') {
                return { isDuplicate: true, orderId: orderData.id };
             }
@@ -1573,7 +1562,68 @@ export function BillingManagement({
                 <Card className="p-6 bg-white border-none shadow-sm rounded-2xl group hover:border-orange-500 transition-all cursor-default"><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Pending Protocol</p><div className="flex items-center justify-between"><p className="text-2xl font-display font-black text-orange-500">{metrics.pending}</p><div className="p-2 bg-orange-50 rounded-xl group-hover:bg-orange-100 transition-colors"><Clock className="h-4 w-4 text-orange-300 group-hover:text-orange-600" /></div></div></Card>
                 <Card className="p-6 bg-white border-none shadow-sm rounded-2xl group hover:border-blue-500 transition-all cursor-default"><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Settled Nodes</p><div className="flex items-center justify-between"><p className="text-2xl font-display font-black text-blue-500">{metrics.settled}</p><div className="p-2 bg-blue-50 rounded-xl group-hover:bg-blue-100 transition-colors"><ShieldCheck className="h-4 w-4 text-blue-300 group-hover:text-blue-600" /></div></div></Card>
               </div>
-              <Card className="overflow-hidden border-slate-200 bg-white shadow-xl rounded-none"><div className="p-6 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row items-center gap-4"><div className="relative w-full md:w-64"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" /><Input placeholder="Search ledger..." className="pl-9 h-10 bg-white border-slate-200 text-xs font-bold uppercase" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} /></div></div><Table><TableHeader className="bg-slate-50/50"><TableRow><TableHead className="px-8 py-5 text-[10px] font-bold uppercase">Identity Node</TableHead><TableHead className="font-bold text-[10px] uppercase">Entity Name</TableHead><TableHead className="text-right text-[10px] font-bold uppercase">Amount</TableHead><TableHead className="text-center text-[10px] font-bold uppercase">Status</TableHead><TableHead className="text-right px-8">Actions</TableHead></TableRow></TableHeader><TableBody>{filteredRecords.map(r => (<TableRow key={r.id} className="h-20 border-slate-50 hover:bg-slate-50/30 transition-all group"><TableCell className="px-8 font-code font-bold text-sm text-primary uppercase">#{r.number}</TableCell><TableCell className="font-bold text-slate-700 uppercase">{r.customerName}</TableCell><TableCell className="text-right font-display font-bold">₹ {r.amount?.toLocaleString('en-IN')}</TableCell><TableCell className="text-center"><Badge variant="outline" className="text-[8px] font-bold uppercase">{r.status}</Badge></TableCell><TableCell className="text-right px-8"><DropdownMenu onOpenChange={(o) => !o && erpRecoveryProtocol()}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100"><DropdownMenuItem onSelect={() => handleOpenForm(r.type, r, true)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Eye className="h-4 w-4" /> VIEW</DropdownMenuItem><DropdownMenuItem onSelect={() => handleOpenForm(r.type, r)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Edit3 className="h-4 w-4" /> OPEN / EDIT</DropdownMenuItem><DropdownMenuItem onSelect={() => handleExportPDF(r)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><FileDown className="h-4 w-4" /> CONVERT TO PDF</DropdownMenuItem><DropdownMenuItem onSelect={() => handlePrint(r)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Printer className="h-4 w-4" /> PRINT</DropdownMenuItem>{r.type === 'quotation' && (<DropdownMenuItem onSelect={() => { onNavigateToWorkOrder?.({ customer: r.customerName, customerId: r.customerId, quotationId: r.id, quotationNumber: r.number, items: r.items, targetBudget: r.amount?.toString() }); }} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><PlusCircle className="h-4 w-4" /> CREATE WORK ORDER</DropdownMenuItem>)}<DropdownMenuSeparator /><DropdownMenuItem onSelect={() => { setRecordToDelete(r); setDeleteStep(1); setIsDeleteModalOpen(true); }} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> DELETE</DropdownMenuItem></DropdownMenuContent></DropdownMenu></TableCell></TableRow>))}</TableBody></Table></Card>
+              <Card className="overflow-hidden border-slate-200 bg-white shadow-xl rounded-none">
+                <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row items-center gap-4">
+                  <div className="relative w-full md:w-64">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                    <Input placeholder="Search ledger..." className="pl-9 h-10 bg-white border-slate-200 text-xs font-bold uppercase" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                  </div>
+                </div>
+                <Table>
+                  <TableHeader className="bg-slate-50/50">
+                    <TableRow>
+                      <TableHead className="px-8 py-5 text-[10px] font-bold uppercase">Identity Node</TableHead>
+                      <TableHead className="font-bold text-[10px] uppercase">Entity Name</TableHead>
+                      <TableHead className="text-right text-[10px] font-bold uppercase">Amount</TableHead>
+                      <TableHead className="text-center text-[10px] font-bold uppercase">Status</TableHead>
+                      <TableHead className="text-right px-8">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRecords.map(r => (
+                      <TableRow key={r.id} className="h-20 border-slate-50 hover:bg-slate-50/30 transition-all group">
+                        <TableCell className="px-8 font-code font-bold text-sm text-primary uppercase">#{r.number}</TableCell>
+                        <TableCell className="font-bold text-slate-700 uppercase">{r.customerName}</TableCell>
+                        <TableCell className="text-right font-display font-bold">₹ {r.amount?.toLocaleString('en-IN')}</TableCell>
+                        <TableCell className="text-center"><Badge variant="outline" className="text-[8px] font-bold uppercase">{r.status}</Badge></TableCell>
+                        <TableCell className="text-right px-8">
+                          <DropdownMenu onOpenChange={(o) => !o && erpRecoveryProtocol()}>
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100">
+                              <DropdownMenuItem onSelect={() => handleOpenForm(r.type, r, true)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Eye className="h-4 w-4" /> VIEW</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => handleOpenForm(r.type, r)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Edit3 className="h-4 w-4" /> OPEN / EDIT</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => handleExportPDF(r)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><FileDown className="h-4 w-4" /> CONVERT TO PDF</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => handlePrint(r)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Printer className="h-4 w-4" /> PRINT</DropdownMenuItem>
+                              {r.type === 'quotation' && (
+                                <DropdownMenuItem 
+                                  onSelect={() => { 
+                                    // ONE-TO-ONE PROTOCOL: Verify if Work Order thread already exists
+                                    const existingOrder = orders.find(o => o.quotationId === r.id || o.quotationId === r.number || o.id === r.orderId);
+                                    if (existingOrder || r.orderId) {
+                                      const displayId = existingOrder ? existingOrder.id : (r.orderNumber || r.orderId);
+                                      toast({
+                                        title: "WORK ORDER CREATED",
+                                        description: `Work Order ID: ${displayId}`,
+                                      });
+                                      return;
+                                    }
+                                    onNavigateToWorkOrder?.({ customer: r.customerName, customerId: r.customerId, quotationId: r.id, quotationNumber: r.number, items: r.items, targetBudget: r.amount?.toString() }); 
+                                  }} 
+                                  className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"
+                                >
+                                  <PlusCircle className="h-4 w-4" /> CREATE WORK ORDER
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={() => { setRecordToDelete(r); setDeleteStep(1); setIsDeleteModalOpen(true); }} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> DELETE</DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
             </TabsContent>
 
             <TabsContent value="outstanding" className="m-0 space-y-10 animate-in fade-in duration-500">
@@ -1627,6 +1677,4 @@ export function BillingManagement({
       <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
     </div>
   );
-};
-
-export { FullPageEditor };
+}

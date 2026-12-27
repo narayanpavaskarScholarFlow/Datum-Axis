@@ -238,12 +238,24 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         return isValid(date) ? format(date, 'dd.MM.yyyy') : isoStr;
       };
 
-      await runTransaction(db, async (transaction) => {
+      const result = await runTransaction(db, async (transaction) => {
         const matchedType = mergedWorkTypes.find(t => t.label === typeOfWork);
         const typeCode = matchedType?.code || "GEN";
         const counterRef = doc(db, 'production_sequences', `${customerCode}_${typeCode}`);
+        
+        // 1. READS FIRST
         const counterDoc = await transaction.get(counterRef);
         
+        let quoteSnap = null;
+        if (isNew && quotationId) {
+          quoteSnap = await transaction.get(doc(db, 'billing', quotationId));
+        }
+
+        // ONE-TO-ONE PROTOCOL: Stop if quotation already linked (Concurrency Protection)
+        if (quoteSnap?.exists() && quoteSnap.data().orderId) {
+          return { isDuplicate: true, orderId: quoteSnap.data().orderId };
+        }
+
         const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
         const finalId = `${customerCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}`;
 
@@ -251,6 +263,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         const existingDoc = await transaction.get(existingRef);
         if (existingDoc.exists() && isNew) throw new Error(`Document identifier conflict: ${finalId}.`);
 
+        // 2. CONSTRUCT DATA
         const orderToSave: Order = {
           id: isNew ? finalId : displayId,
           customer, customerId, customerCode,
@@ -263,16 +276,39 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           routing: isNew ? [] : (orders.find(o => o.id === orderId)?.routing || [])
         };
 
+        // 3. WRITES LAST
         transaction.set(isNew ? existingRef : doc(db, 'orders', displayId), orderToSave, { merge: true });
+        
         if (isNew) {
            transaction.set(counterRef, { current: nextSerial }, { merge: true });
+           
+           // TRANSITION PROTOCOL: Update back-link on source quotation
+           if (quoteSnap?.exists()) {
+             transaction.update(doc(db, 'billing', quotationId), {
+               orderId: finalId,
+               orderNumber: finalId,
+               status: 'Ordered',
+               updatedAt: new Date().toISOString()
+             });
+           }
         }
 
         if (jobWorkId) {
           const jwRef = doc(db, 'job_work', jobWorkId);
           transaction.update(jwRef, { orderId: finalId, status: 'In Progress', updatedAt: new Date().toISOString() });
         }
+
+        return { success: true };
       });
+
+      if (result?.isDuplicate) {
+        toast({
+          title: "WORK ORDER CREATED",
+          description: `Work Order ID: ${result.orderId}`,
+        });
+        setIsCommitting(false);
+        return;
+      }
 
       toast({ title: "Work Order Committed" });
       onBack();
