@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -133,6 +134,10 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
     return list;
   }, [dbOptions]);
 
+  const quotationsList = useMemo(() => {
+    return (billing || []).filter(record => record.type === 'quotation');
+  }, [billing]);
+
   const [nextSerialPreview, setNextSerialPreview] = useState<number | null>(null);
 
   const purchaseOrders = useMemo(() => {
@@ -177,7 +182,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         setCustomer(prefilledData.customer || "");
         setCustomerId(prefilledData.customerId || "");
         
-        // AUTO-PULL CUSTOMER SHORT CODE FROM MASTER LIST
         const custRecord = customers.find(c => c.id === prefilledData.customerId || c.name === prefilledData.customer);
         if (custRecord) {
           setCustomerCode(custRecord.shortCode || "");
@@ -188,7 +192,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         setQuotationId(prefilledData.number || prefilledData.quotationNumber || "");
         setJobWorkId(prefilledData.jobWorkId || "");
         
-        // COMMERCIAL VALUE MATRIX: Set to 50% of Pre-GST value
         const taxableBase = prefilledData.taxableValue || prefilledData.subTotal || 0;
         setTargetBudget((taxableBase * 0.5).toFixed(2));
         
@@ -229,6 +232,30 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       setNextSerialPreview(null);
     }
   }, [isNew, customerCode, typeOfWork, db, mergedWorkTypes]);
+
+  const handleQuotationSelection = (selectedQId: string) => {
+    if (selectedQId === 'MANUAL') {
+      setQuotationId("");
+      setCustomer("");
+      setCustomerId("");
+      setCustomerCode("");
+      setTargetBudget("");
+      setOrderItems([]);
+      return;
+    }
+    const q = quotationsList.find(x => x.id === selectedQId);
+    if (q) {
+      setQuotationId(q.id);
+      setCustomer(q.customerName);
+      setCustomerId(q.customerId);
+      const custRecord = customers.find(c => c.id === q.customerId || c.name === q.customerName);
+      if (custRecord) setCustomerCode(custRecord.shortCode || "");
+      const taxableBase = q.taxableValue || q.subTotal || 0;
+      setTargetBudget((taxableBase * 0.5).toFixed(2));
+      setOrderItems(q.items || []);
+      toast({ title: "Matrix Synchronized", description: `Quotation #${q.number} linked. identity & commercial nodes mapped.` });
+    }
+  };
 
   const handleCommitOrder = async () => {
     if (readOnly || isCommitting) return;
@@ -327,7 +354,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
   }, [isNew, customerId, customer, customerCode]);
 
   const isCustomerMasterLocked = useMemo(() => {
-    // Lock if initializing from a quote or if prefilled data exists
     return isNew && !!quotationId;
   }, [isNew, quotationId]);
 
@@ -386,6 +412,29 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-10">
+              <div className="space-y-3">
+                <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1 flex items-center gap-2">
+                  <Link2 className="h-3 w-3" /> Quotation Linkage
+                </Label>
+                {isNew && !prefilledData ? (
+                  <Select disabled={readOnly || isCommitting} value={quotationId} onValueChange={handleQuotationSelection}>
+                    <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl text-xs font-bold font-code shadow-inner">
+                      <SelectValue placeholder="Link Quotation Matrix..." />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl border-slate-100 shadow-2xl">
+                      <SelectItem value="MANUAL" className="text-[10px] font-bold uppercase py-3">Manual Entry (No Link)</SelectItem>
+                      {quotationsList.map(q => (
+                        <SelectItem key={q.id} value={q.id} className="text-[10px] font-bold uppercase py-3 font-code">
+                          {q.number} — {q.customerName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input value={quotationId ? (quotationsList.find(q=>q.id===quotationId)?.number || quotationId) : 'MANUAL_ENTRY'} readOnly className="h-12 bg-slate-50 border-none rounded-xl text-xs font-bold font-code text-slate-400 opacity-60" />
+                )}
+              </div>
+
               <div className="space-y-3">
                 <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1 flex items-center gap-2">
                   <Building2 className="h-3 w-3" /> Customer Master
@@ -469,13 +518,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                   placeholder="SELECT DELIVERY DATE"
                   className="h-12"
                 />
-              </div>
-
-              <div className="space-y-3">
-                <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1 flex items-center gap-2">
-                  <Link2 className="h-3 w-3" /> Quotation Linkage
-                </Label>
-                <Input value={quotationId || 'MANUAL_ENTRY'} readOnly className="h-12 bg-slate-50 border-none rounded-xl text-xs font-bold font-code text-slate-400 opacity-60" />
               </div>
             </div>
 

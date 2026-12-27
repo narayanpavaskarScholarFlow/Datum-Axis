@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -110,11 +111,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { parseISO, isValid, isAfter, startOfToday, differenceInDays, format } from 'date-fns';
-
-/**
- * Institutional Billing Governance Node
- * Central Matrix for Quotations, Invoices, Orders and Payments.
- */
 
 function numberToWords(num: number): string {
   if (num === 0) return "RUPEES ZERO ONLY";
@@ -1719,26 +1715,6 @@ export function BillingManagement({
             </div>
             
             <div className="flex flex-col gap-3">
-              <Button 
-                className="w-full h-14 bg-[#001F3D] text-white rounded-none font-black uppercase text-[10px] tracking-widest shadow-xl flex gap-3 group"
-                onClick={() => {
-                  if (duplicateWODialog) {
-                    const r = duplicateWODialog.record;
-                    onNavigateToWorkOrder?.({ 
-                      customer: r.customerName, 
-                      customerId: r.customerId, 
-                      quotationId: r.id, 
-                      quotationNumber: r.number, 
-                      items: r.items, 
-                      taxableValue: r.taxableValue,
-                      targetBudget: (r.taxableValue ? r.taxableValue * 0.5 : 0).toString() 
-                    });
-                    setDuplicateWODialog(null);
-                  }
-                }}
-              >
-                CREATE ANOTHER WORK ORDER <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </Button>
               <Button variant="ghost" className="w-full h-12 rounded-none font-black uppercase text-[10px] text-slate-400" onClick={() => setDuplicateWODialog(null)}>
                 OK
               </Button>
