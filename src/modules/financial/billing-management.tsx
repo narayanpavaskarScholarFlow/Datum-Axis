@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -6,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { 
   FileText, 
-  Plus,
   X,
   Trash2,
   Save, 
@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
-  ShieldAlert,
   Clock,
   Landmark,
   FileBadge,
@@ -96,26 +95,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { parseISO, isValid, isAfter, startOfToday, differenceInDays, format } from 'date-fns';
 import { calculateAgingBucket } from './reports/aging-utils';
-
-const DOCUMENT_TYPES = [
-  { id: 'quotation', label: 'QUOTATION', icon: Box, prefix: 'QT' },
-  { id: 'proforma', label: 'PROFORMA', icon: FileCheck, prefix: 'PFI' },
-  { id: 'invoice', label: 'SALE INV', icon: FileText, prefix: 'INV' },
-  { id: 'purchase_invoice', label: 'PUR INV', icon: ShoppingCart, prefix: 'PI' },
-  { id: 'delivery_challan', label: 'CHALLAN', icon: Truck, prefix: 'DC' },
-  { id: 'purchase_order', label: 'PUR ORDER', icon: FileBadge, prefix: 'PO' },
-  { id: 'sale_order', label: 'SALE ORDER', icon: FileBarChart, prefix: 'SO' },
-  { id: 'credit_note', label: 'CR NOTE', icon: ArrowDownLeft, prefix: 'CN' },
-  { id: 'debit_note', label: 'DB NOTE', icon: ArrowUpRight, prefix: 'DN' },
-  { id: 'inward_payment', label: 'INWARD PAY', icon: ArrowDownLeft, prefix: 'REC' },
-  { id: 'outward_payment', label: 'OUTWARD PAY', icon: ArrowUpRight, prefix: 'PAY' },
-];
-
-const DEFAULT_PREFIXES: Record<string, string> = {
-  quotation: 'QT', invoice: 'INV', proforma: 'PFI', delivery_challan: 'DC', purchase_order: 'PO',
-  sale_order: 'SO', purchase_invoice: 'PI', credit_note: 'CN', debit_note: 'DN',
-  inward_payment: 'REC', outward_payment: 'PAY'
-};
 
 function numberToWords(num: number): string {
   if (num === 0) return "RUPEES ZERO ONLY";
@@ -451,6 +430,10 @@ const RevisionHistoryDialog = ({
   );
 };
 
+/**
+ * Institutional Billing Governance Node
+ * Central Matrix for Quotations, Invoices, Orders and Payments.
+ */
 const FullPageEditor = ({
   formData,
   setFormData,
@@ -573,13 +556,9 @@ const FullPageEditor = ({
     }
     if (isSalesInvoice) {
       if (!formData.customerId) return [];
-      if (formData.sourceDocType === 'WORK ORDER') {
-        return orders.filter(o => o.customerId === formData.customerId).map(o => ({
-          id: o.id, number: o.id, date: o.startDate, amount: parseFloat(o.targetBudget || '0'), items: o.items || [], customerName: o.customer, quotationId: o.quotationId
-        }));
-      }
-      const base = formData.sourceDocType === 'PROFORMA INVOICE' ? proformaInvoices : quotations;
-      return base.filter(r => r.customerId === formData.customerId || r.customerName === formData.customerName);
+      return orders.filter(o => o.customerId === formData.customerId).map(o => ({
+        id: o.id, number: o.id, date: o.startDate, amount: parseFloat(o.targetBudget || '0'), items: o.items || [], customerName: o.customer, quotationId: o.quotationId
+      }));
     }
     return [];
   }, [isAccountPayable, isAccountReceivable, isPurchaseInvoice, isProforma, isSalesInvoice, isDeliveryChallan, formData.customerId, formData.sourceDocType, formData.dispatchType, purchaseOrders, quotations, salesInvoices, proformaInvoices, orders]);
@@ -588,7 +567,7 @@ const FullPageEditor = ({
     const docItem = availableSourceDocs.find(d => d.id === docId);
     if (!docItem) return;
 
-    if (isSalesInvoice && formData.sourceDocType === 'WORK ORDER') {
+    if (isSalesInvoice) {
       const selectedOrder = orders.find(o => o.id === docId);
       const linkedQuotation = quotations.find(q => q.id === selectedOrder?.quotationId || q.number === selectedOrder?.quotationId);
 
@@ -738,7 +717,24 @@ const FullPageEditor = ({
                 <SelectContent className="rounded-xl border-slate-100 shadow-2xl">{vendors.filter(v => v.name).map(v => (<SelectItem key={v.id} value={v.id} className="text-[10px] font-bold uppercase py-3">{v.name}</SelectItem>))}</SelectContent>
               </Select>
             ) : (
-              <Select disabled={readOnly} value={formData.customerId || ''} onValueChange={id => { const c = customers.find(x => x.id === id); setFormData(prev => ({ ...prev, customerId: id, customerName: c?.name || '', contactPerson: c?.contactPerson || '', phoneNo: c?.contactNumber || '', gstNumber: c?.gstNumber || '', address: c?.address || '', shipTo: c?.shippingAddress || c?.address || '', shippingSameAsBilling: true, sourceDocId: '', referenceNumber: '' })); }}>
+              <Select disabled={readOnly} value={formData.customerId || ''} onValueChange={id => { 
+                const c = customers.find(x => x.id === id); 
+                setFormData(prev => ({ 
+                  ...prev, 
+                  customerId: id, 
+                  customerName: c?.name || '', 
+                  contactPerson: c?.contactPerson || '', 
+                  phoneNo: c?.contactNumber || '', 
+                  gstNumber: c?.gstNumber || '', 
+                  address: c?.address || '', 
+                  shipTo: c?.shippingAddress || c?.address || '', 
+                  shippingSameAsBilling: true,
+                  sourceDocId: '', 
+                  referenceNumber: '',
+                  items: isSalesInvoice ? [] : (prev.items || []),
+                  taxMode: isSalesInvoice ? 'WITH_GST' : (prev.taxMode || 'WITH_GST')
+                })); 
+              }}>
                 <SelectTrigger className="h-12 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-xs font-bold uppercase shadow-inner"><SelectValue placeholder="Identify Account..." /></SelectTrigger>
                 <SelectContent className="rounded-xl border-slate-100 shadow-2xl">{customers.filter(c => c.name).map(c => (<SelectItem key={c.id} value={c.id} className="text-[10px] font-bold uppercase py-3">{c.name}</SelectItem>))}</SelectContent>
               </Select>
@@ -752,7 +748,11 @@ const FullPageEditor = ({
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
                        <Label className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Source Type</Label>
-                       {isProforma ? (
+                       {isSalesInvoice ? (
+                         <div className="h-10 px-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl flex items-center">
+                           <span className="text-[10px] font-bold uppercase text-primary">WORK ORDER</span>
+                         </div>
+                       ) : isProforma ? (
                          <Input readOnly className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase" value="QUOTATION" />
                        ) : isDeliveryChallan ? (
                          <Select disabled={readOnly} value={formData.dispatchType ?? 'FINISHED_GOODS'} onValueChange={(v: any) => setFormData(prev => ({ ...prev, dispatchType: v, recipientType: v === 'FINISHED_GOODS' ? 'CUSTOMER' : 'VENDOR', sourceDocType: v === 'FINISHED_GOODS' ? 'SALES INVOICE' : 'WORK ORDER', sourceDocId: '', referenceNumber: '', customerId: '' }))}>
@@ -765,13 +765,6 @@ const FullPageEditor = ({
                             <SelectContent className="rounded-xl">
                                {isAccountPayable ? (<><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase py-2">PURCHASE ORDER</SelectItem><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase py-2">QUOTATION</SelectItem></>) : 
                                 isAccountReceivable ? (<><SelectItem value="SALES INVOICE" className="text-[10px] font-bold uppercase py-2">SALES INVOICE</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase py-2">PROFORMA INVOICE</SelectItem></>) : 
-                                isSalesInvoice ? (
-                                  <>
-                                    <SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase py-2">QUOTATION</SelectItem>
-                                    <SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase py-2">PROFORMA INVOICE</SelectItem>
-                                    <SelectItem value="WORK ORDER" className="text-[10px] font-bold uppercase py-2">WORK ORDER</SelectItem>
-                                  </>
-                                ) : 
                                 isPurchaseInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase py-2">QUOTATION</SelectItem><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase py-2">PURCHASE ORDER</SelectItem></>) : null}
                             </SelectContent>
                          </Select>
@@ -779,7 +772,7 @@ const FullPageEditor = ({
                     </div>
                     <div className="space-y-1">
                        <Label className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Reference DOC #</Label>
-                       <Select disabled={readOnly || (!formData.sourceDocType && !isProforma && !isDeliveryChallan)} value={formData.sourceDocId ?? ''} onValueChange={handleSourceDocSelection}>
+                       <Select disabled={readOnly || (!formData.sourceDocType && !isProforma && !isSalesInvoice && !isDeliveryChallan)} value={formData.sourceDocId ?? ''} onValueChange={handleSourceDocSelection}>
                           <SelectTrigger className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase font-code"><SelectValue placeholder="Select doc..." /></SelectTrigger>
                           <SelectContent className="rounded-xl">{availableSourceDocs.map(d => (<SelectItem key={d.id} value={d.id} className="text-[10px] font-bold uppercase py-2">{d.number} {d.amount > 0 ? `(₹${d.amount?.toLocaleString('en-IN')})` : ''}</SelectItem>))}</SelectContent>
                        </Select>
@@ -838,9 +831,39 @@ const FullPageEditor = ({
               <div className="md:col-span-3"><Input readOnly className="h-10 bg-slate-50 border-none rounded-xl font-code text-xs" value={formData.number ?? ''} /></div>
               <div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Date</Label></div>
               <div className="md:col-span-3"><DatePicker disabled={readOnly} value={formData.date ?? new Date().toISOString().split('T')[0]} onChange={val => { const updates: any = { date: val }; if (activeTab === 'purchase_order' || activeTab === 'purchase_invoice') { const d = new Date(val); if (!isNaN(d.getTime())) { d.setDate(d.getDate() + 30); updates.dueDate = d.toISOString().split('T')[0]; } } setFormData(prev => ({ ...prev, ...updates })); }} className="h-10" /></div>
-              {isAccountPayable || isAccountReceivable || isPurchaseInvoice || isProforma || isSalesInvoice || isDeliveryChallan ? (<><div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Source Reference #</Label></div><div className="md:col-span-3"><Input readOnly placeholder="Identify source doc..." className="h-10 bg-slate-50 border-none rounded-xl font-code text-xs text-primary" value={formData.referenceNumber ?? ''} /></div></>) : (<><div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Validity Date</Label></div><div className="md:col-span-3"><DatePicker disabled={readOnly} value={formData.dueDate ?? ''} onChange={val => setFormData(prev => ({...prev, dueDate: val}))} className="h-10" /></div><div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Status Node</Label></div><div className="md:col-span-3"><Select disabled={readOnly} value={formData.status ?? 'Draft'} onValueChange={val => setFormData(prev => ({...prev, status: val}))}><SelectTrigger className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger><SelectContent className="rounded-xl"><SelectItem value="Draft" className="text-[10px] font-bold uppercase">DRAFT</SelectItem><SelectItem value="Revised" className="text-[10px] font-bold uppercase">REVISED</SelectItem></SelectContent></Select></div></>)}
+              {isAccountPayable || isAccountReceivable || isPurchaseInvoice || isProforma || isSalesInvoice || isDeliveryChallan ? (
+                <>
+                  <div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Source Reference #</Label></div>
+                  <div className="md:col-span-3"><Input readOnly placeholder="Identify source doc..." className="h-10 bg-slate-50 border-none rounded-xl font-code text-xs text-primary" value={formData.referenceNumber ?? ''} /></div>
+                </>
+              ) : (
+                <>
+                  <div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Validity Date</Label></div>
+                  <div className="md:col-span-3"><DatePicker disabled={readOnly} value={formData.dueDate ?? ''} onChange={val => setFormData(prev => ({...prev, dueDate: val}))} className="h-10" /></div>
+                  <div className="md:col-span-1 flex items-center"><Label className="text-[9px] font-bold uppercase text-slate-400">Status Node</Label></div>
+                  <div className="md:col-span-3"><Select disabled={readOnly} value={formData.status ?? 'Draft'} onValueChange={val => setFormData(prev => ({...prev, status: val}))}><SelectTrigger className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger><SelectContent className="rounded-xl"><SelectItem value="Draft" className="text-[10px] font-bold uppercase">DRAFT</SelectItem><SelectItem value="Revised" className="text-[10px] font-bold uppercase">REVISED</SelectItem></SelectContent></Select></div>
+                </>
+              )}
               <div className="md:col-span-1 flex items-center"><Label className="text-[10px] font-black uppercase text-slate-400">GST Type</Label></div>
-              <div className="md:col-span-3"><Select disabled={readOnly} value={formData.taxMode ?? 'WITH_GST'} onValueChange={(val: any) => setFormData(prev => ({ ...prev, taxMode: val }))}><SelectTrigger className="h-10 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-[10px] font-bold uppercase shadow-sm"><SelectValue /></SelectTrigger><SelectContent className="rounded-xl shadow-2xl"><SelectItem value="WITH_GST" className="text-[10px] font-bold uppercase py-2">WITH GST (TAXABLE)</SelectItem><SelectItem value="WITHOUT_GST" className="text-[10px] font-bold uppercase py-2">WITHOUT GST (NIL/EXEMPT)</SelectItem></SelectContent></Select></div>
+              <div className="md:col-span-3">
+                {isSalesInvoice ? (
+                  <div className="h-10 px-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl flex items-center">
+                    <span className="text-[10px] font-bold uppercase text-primary">
+                      {formData.taxMode === 'WITHOUT_GST' ? 'WITHOUT GST (NIL/EXEMPT)' : 'WITH GST (TAXABLE)'}
+                    </span>
+                  </div>
+                ) : (
+                  <Select disabled={readOnly} value={formData.taxMode ?? 'WITH_GST'} onValueChange={(val: any) => setFormData(prev => ({ ...prev, taxMode: val }))}>
+                    <SelectTrigger className="h-10 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-[10px] font-bold uppercase shadow-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl shadow-2xl">
+                      <SelectItem value="WITH_GST" className="text-[10px] font-bold uppercase py-2">WITH GST (TAXABLE)</SelectItem>
+                      <SelectItem value="WITHOUT_GST" className="text-[10px] font-bold uppercase py-2">WITHOUT GST (NIL/EXEMPT)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
             </div>
           </Card>
         </div>
@@ -880,7 +903,10 @@ const FullPageEditor = ({
                         <SelectContent className="rounded-xl border-slate-100 shadow-2xl">{products.filter(p => p.name).map(p => <SelectItem key={p.id} value={p.id} className="text-[10px] font-bold uppercase py-2">{p.name}</SelectItem>)}</SelectContent>
                       </Select>
                       <div className="flex gap-4 items-start">
-                        <div className="flex-1 space-y-2"><Input readOnly={readOnly || !!formData.sourceDocId} placeholder="Part Name" className="h-9 bg-white border-slate-100 text-[10px] font-bold uppercase" value={item.description ?? ''} onChange={e => handleUpdateItem(idx, {description: e.target.value})} /><Textarea readOnly={readOnly || !!formData.sourceDocId} placeholder="Description" className="min-h-[60px] bg-white border-slate-100 text-[10px] font-medium resize-none" value={item.note ?? ''} onChange={e => handleUpdateItem(idx, {note: e.target.value})} /></div>
+                        <div className="flex-1 space-y-2">
+                          <Input readOnly={readOnly || !!formData.sourceDocId} placeholder="Part Name" className="h-9 bg-white border-slate-100 text-[10px] font-bold uppercase" value={item.description ?? ''} onChange={e => handleUpdateItem(idx, {description: e.target.value})} />
+                          <Textarea readOnly={readOnly || !!formData.sourceDocId} placeholder="Description" className="min-h-[60px] bg-white border-slate-100 text-[10px] font-medium resize-none" value={item.note ?? ''} onChange={e => handleUpdateItem(idx, {note: e.target.value})} />
+                        </div>
                         <div className="shrink-0">
                           <div className={cn("w-[140px] h-[140px] border-2 border-dashed rounded-xl overflow-hidden relative group transition-all", item.imageUrl ? "border-slate-100 bg-white" : "border-slate-200 bg-slate-50 hover:border-primary/50")}>
                             {item.imageUrl ? (
@@ -907,7 +933,13 @@ const FullPageEditor = ({
                       </div>
                     </td>
                     <td className="p-4 border-r dark:border-border"><Input readOnly className="border-none bg-transparent h-10 text-center text-[10px] font-code" value={item.hsn ?? ''} /></td>
-                    <td className="p-4 border-r dark:border-border"><div className="space-y-1"><Input readOnly={readOnly && !isDeliveryChallan} type="number" className="h-10 bg-slate-50 border-none rounded-lg text-center text-[11px] font-black" value={item.qty ?? 0} onChange={e => handleUpdateItem(idx, {qty: Number(e.target.value)})} /><Input readOnly={readOnly && !isDeliveryChallan} className="h-6 bg-transparent border-none text-[8px] font-bold text-center text-slate-400 uppercase" value={item.unit ?? ''} onChange={e => handleUpdateItem(idx, {unit: e.target.value})} placeholder="UNIT" /></div>{isDeliveryChallan && item.sourceQty !== undefined && (<p className="text-[8px] font-bold text-slate-400 uppercase text-center mt-1">Source: {item.sourceQty}</p>)}</td>
+                    <td className="p-4 border-r dark:border-border">
+                      <div className="space-y-1">
+                        <Input readOnly={readOnly && !isDeliveryChallan} type="number" className="h-10 bg-slate-50 border-none rounded-lg text-center text-[11px] font-black" value={item.qty ?? 0} onChange={e => handleUpdateItem(idx, {qty: Number(e.target.value)})} />
+                        <Input readOnly={readOnly && !isDeliveryChallan} className="h-6 bg-transparent border-none text-[8px] font-bold text-center text-slate-400 uppercase" value={item.unit ?? ''} onChange={e => handleUpdateItem(idx, {unit: e.target.value})} placeholder="UNIT" />
+                      </div>
+                      {isDeliveryChallan && item.sourceQty !== undefined && (<p className="text-[8px] font-bold text-slate-400 uppercase text-center mt-1">Source: {item.sourceQty}</p>)}
+                    </td>
                     {!isDeliveryChallan ? (
                       <>
                         <td className="p-4 border-r dark:border-border">
@@ -1145,74 +1177,6 @@ const FullPageEditor = ({
         </div>
       </div>
       <Dialog open={isConfirmCloseOpen} onOpenChange={setIsConfirmCloseOpen}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className="p-10 bg-[#001F3D] text-white flex flex-row items-center gap-6"><AlertTriangle className="h-12 w-12 text-amber-500" /><DialogTitle className="text-2xl font-display font-black uppercase">Unsaved Changes</DialogTitle></DialogHeader><div className="p-10 space-y-8"><p className="text-sm font-medium text-slate-600">Discard unsaved changes and close this document?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsConfirmCloseOpen(false)}>Cancel</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-14 font-black uppercase text-[10px] shadow-lg shadow-red-600/20" onClick={() => { erpRecoveryProtocol(); onBack(); }}>Discard & Close</Button></div></div></DialogContent></Dialog>
-      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
-        {activeDesignerTemplate ? (
-          <DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />
-        ) : (
-          <div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col">
-            <header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5">
-              <div className="flex gap-6 items-start">
-                {(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}
-                <div className="space-y-1">
-                  <h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1>
-                  <p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2>
-                <p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p>
-              </div>
-            </header>
-            <div className="border border-slate-200 mt-10">
-              <table className="w-full border-collapse">
-                <thead className="bg-[#001F3D] text-white">
-                  <tr className="text-[7px] font-black uppercase tracking-wider">
-                    <th className="p-2 text-center w-[10mm]">SR.</th>
-                    <th className="p-2 text-left">DESCRIPTION</th>
-                    <th className="p-2 text-center w-[18mm]">HSN</th>
-                    <th className="p-2 text-center w-[12mm]">QTY</th>
-                    {formData.type !== 'delivery_challan' && (
-                      <>
-                        <th className="p-2 text-right w-[24mm] pr-2">RATE</th>
-                        {formData.taxMode !== 'WITHOUT_GST' && <th className="p-2 text-center w-[12mm]">GST</th>}
-                        <th className="p-2 text-right w-[24mm] pr-4">TOTAL</th>
-                      </>
-                    )}
-                    {formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(formData.items || []).map((item, idx) => (
-                    <tr key={item.id} className="border-b border-slate-100 align-top">
-                      <td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td>
-                      <td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td>
-                      <td className="p-2 text-center text-[9px] font-code">{item.hsn}</td>
-                      <td className="p-2 text-center text-[#001F3D]">{item.qty}</td>
-                      {formData.type !== 'delivery_challan' && (
-                        <>
-                          <td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>
-                          {formData.taxMode !== 'WITHOUT_GST' && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}
-                          <td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td>
-                        </>
-                      )}
-                      {formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-auto pt-20 flex justify-end">
-              <div className="w-64 text-center space-y-6">
-                {uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}
-                <div className="border-t-2 border-slate-900 pt-1">
-                  <p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p>
-                  <p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 };
@@ -1260,7 +1224,6 @@ export function BillingManagement({
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
   const [formData, setFormData] = useState<Partial<BillingRecord>>({});
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   const purchaseOrders = useMemo(() => (records || []).filter(r => r.type === 'purchase_order'), [records]);
   const quotations = useMemo(() => (records || []).filter(r => r.type === 'quotation'), [records]);
@@ -1344,7 +1307,7 @@ export function BillingManagement({
         erpBankAccountHolder: uiSettings.erpBankAccountHolder || '', erpBankBranch: uiSettings.erpBankBranch || '', 
         signatoryName: uiSettings.signatoryName || '', signatoryDesignation: uiSettings.signatoryDesignation || '', signatorySignature: uiSettings.signatorySignature || '',
         paymentType: 'FULL PAYMENT', paymentMethod: 'BANK TRANSFER', amount: 0, dispatchType: 'FINISHED_GOODS', recipientType: 'CUSTOMER',
-        sourceDocType: type === 'inward_payment' ? 'SALES INVOICE' : type === 'purchase_invoice' || type === 'proforma' ? 'QUOTATION' : (type === 'invoice' ? 'QUOTATION' : (type === 'delivery_challan' ? 'SALES INVOICE' : 'WORK ORDER'))
+        sourceDocType: type === 'invoice' ? 'WORK ORDER' : type === 'inward_payment' ? 'SALES INVOICE' : type === 'purchase_invoice' || type === 'proforma' ? 'QUOTATION' : (type === 'invoice' ? 'WORK ORDER' : (type === 'delivery_challan' ? 'SALES INVOICE' : 'WORK ORDER'))
       });
     }
     setIsRecordFormOpen(true);
@@ -1612,74 +1575,8 @@ export function BillingManagement({
       )}
       <RevisionHistoryDialog historyBaseNumber={historyBaseNumber} isHistoryOpen={isHistoryOpen} setIsHistoryOpen={setIsHistoryOpen} records={records} />
       <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>{deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}<DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle></DialogHeader><div className="p-10 space-y-8">{deleteStep === 1 && (<div className="space-y-6"><Label className="text-[10px] font-black uppercase text-slate-500">PASSWORD</Label><div className="relative"><Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" value={passwordAttempt} onChange={e => setPasswordAttempt(e.target.value)} /><button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div><Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>{isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}</Button></div>)}{deleteStep === 3 && (<div className="text-center space-y-6"><p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button></div></div>)}</div></DialogContent></Dialog>
-      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
-        {activeDesignerTemplate ? (
-          <DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />
-        ) : (
-          <div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col">
-            <header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5">
-              <div className="flex gap-6 items-start">
-                {(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}
-                <div className="space-y-1">
-                  <h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1>
-                  <p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2>
-                <p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p>
-              </div>
-            </header>
-            <div className="border border-slate-200 mt-10">
-              <table className="w-full border-collapse">
-                <thead className="bg-[#001F3D] text-white">
-                  <tr className="text-[7px] font-black uppercase tracking-wider">
-                    <th className="p-2 text-center w-[10mm]">SR.</th>
-                    <th className="p-2 text-left">DESCRIPTION</th>
-                    <th className="p-2 text-center w-[18mm]">HSN</th>
-                    <th className="p-2 text-center w-[12mm]">QTY</th>
-                    {formData.type !== 'delivery_challan' && (
-                      <>
-                        <th className="p-2 text-right w-[24mm] pr-2">RATE</th>
-                        {isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}
-                        <th className="p-2 text-right w-[24mm] pr-4">TOTAL</th>
-                      </>
-                    )}
-                    {formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(formData.items || []).map((item, idx) => (
-                    <tr key={item.id} className="border-b border-slate-100 align-top">
-                      <td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td>
-                      <td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td>
-                      <td className="p-2 text-center text-[9px] font-code">{item.hsn}</td>
-                      <td className="p-2 text-center text-[#001F3D]">{item.qty}</td>
-                      {formData.type !== 'delivery_challan' && (
-                        <>
-                          <td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>
-                          {isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}
-                          <td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td>
-                        </>
-                      )}
-                      {formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-auto pt-20 flex justify-end">
-              <div className="w-64 text-center space-y-6">
-                {uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}
-                <div className="border-t-2 border-slate-900 pt-1">
-                  <p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p>
-                  <p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
     </div>
   );
-}
+};
+    
