@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from 'react';
@@ -35,6 +36,7 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     return () => setIsLoading(false);
@@ -42,6 +44,7 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
 
   const handleLogin = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    setErrorMsg(null);
 
     if (!username.trim() || !password.trim()) {
       toast({ 
@@ -54,31 +57,41 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
     
     setIsLoading(true);
     
-    // Industrial Simulation Gateway Protocol
-    setTimeout(() => {
-      const foundUser = users.find(u => 
-        (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
-        u.name.toLowerCase() === username.toLowerCase() || 
-        u.email.toLowerCase() === username.toLowerCase() ||
-        u.id.toLowerCase() === username.toLowerCase()
-      );
-      
-      const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
-      const isSuperMasterAdmin = username.toLowerCase() === 'super master admin' && password === 'superadmin123';
-      const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
+    try {
+      // Industrial Simulation Gateway Protocol
+      setTimeout(() => {
+        try {
+          const foundUser = users.find(u => 
+            (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
+            (u.name && u.name.toLowerCase() === username.toLowerCase()) || 
+            (u.email && u.email.toLowerCase() === username.toLowerCase()) ||
+            (u.id && u.id.toLowerCase() === username.toLowerCase())
+          );
+          
+          const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
+          const isSuperMasterAdmin = (username.toLowerCase() === 'super master admin' || username.toLowerCase() === 'superadmin') && password === 'superadmin123';
+          const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
 
-      if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
-        let identityToken = foundUser ? foundUser.id : 'admin-master-node';
-        onLogin(identityToken);
-      } else {
-        setIsLoading(false);
-        toast({ 
-          variant: "destructive", 
-          title: "Authentication Failed", 
-          description: "Secure gateway rejected identity credentials. Integrity check failed." 
-        });
-      }
-    }, 800);
+          if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
+            let identityToken = foundUser ? foundUser.id : isSuperMasterAdmin ? 'admin-master-node' : 'admin-master-node';
+            onLogin(identityToken);
+          } else {
+            throw new Error("Secure gateway rejected identity credentials. Integrity check failed.");
+          }
+        } catch (err: any) {
+          setErrorMsg(err.message);
+          toast({ 
+            variant: "destructive", 
+            title: "Authentication Failed", 
+            description: err.message 
+          });
+          setIsLoading(false);
+        }
+      }, 800);
+    } catch (err: any) {
+      setErrorMsg(err.message);
+      setIsLoading(false);
+    }
   };
 
   const capabilities = [
@@ -204,6 +217,11 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
                     {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                   </button>
                 </div>
+                {errorMsg && (
+                  <p className="text-[11px] font-bold text-red-600 mt-2 uppercase tracking-tight animate-in fade-in">
+                    {errorMsg}
+                  </p>
+                )}
                 <div className="flex justify-end pt-1">
                   <button type="button" className="text-[12px] font-bold text-[#0B3B73] hover:underline transition-all">
                     Forgot Password?

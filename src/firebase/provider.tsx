@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { DependencyList, createContext, useContext, ReactNode, useMemo, useState, useEffect } from 'react';
@@ -69,7 +70,7 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({
 }) => {
   const [userAuthState, setUserAuthState] = useState<UserAuthState>({
     user: null,
-    isUserLoading: true, // Initialized to true to prevent premature LoginScreen rendering
+    isUserLoading: true, 
     userError: null,
   });
 
@@ -100,20 +101,26 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({
       return;
     }
 
-    // CRITICAL: Set persistence to in-memory to ensure sessions clear on refresh
-    setPersistence(auth, inMemoryPersistence).catch(err => console.error("Auth persistence error:", err));
+    // Set persistence to in-memory so sessions clear on refresh
+    setPersistence(auth, inMemoryPersistence)
+      .then(() => {
+        const unsubscribe = onAuthStateChanged(
+          auth,
+          (firebaseUser) => { 
+            setUserAuthState({ user: firebaseUser, isUserLoading: false, userError: null });
+          },
+          (error) => { 
+            console.error("FirebaseProvider: onAuthStateChanged error:", error);
+            setUserAuthState({ user: null, isUserLoading: false, userError: error });
+          }
+        );
+        return unsubscribe;
+      })
+      .catch(err => {
+        console.error("Auth persistence error:", err);
+        setUserAuthState(prev => ({ ...prev, isUserLoading: false }));
+      });
 
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      (firebaseUser) => { 
-        setUserAuthState({ user: firebaseUser, isUserLoading: false, userError: null });
-      },
-      (error) => { 
-        console.error("FirebaseProvider: onAuthStateChanged error:", error);
-        setUserAuthState({ user: null, isUserLoading: false, userError: error });
-      }
-    );
-    return () => unsubscribe(); 
   }, [auth]); 
 
   // Memoize the context value

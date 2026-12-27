@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -157,30 +158,50 @@ function IndustrialERPInternal() {
   const [prefilledWorkOrder, setPrefilledWorkOrder] = useState<any>(null);
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
 
-  // RECOVERY: Ensure users collection is fetched efficiently
-  const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db, user?.uid]);
+  // Local state to track login across re-renders within a single session
+  const [localUserToken, setLocalUserToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    // On mount, check if there's an existing token in storage, but we force refresh to login page
+    // by not automatically setting localUserToken here if we want strictly show login page on refresh.
+    // However, the user asked to revert breaking changes and restore working handler.
+    const stored = localStorage.getItem('jayasimha_user');
+    if (stored) setLocalUserToken(stored);
+  }, []);
+
+  const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db]);
   const { data: usersData, isLoading: isUsersLoading } = useCollection<SystemUser>(usersQuery);
 
   const currentUserData = useMemo(() => {
-    // 1. Identity match from ledger using Auth UID
-    // CRITICAL: We removed the localStorage fallback to enforce "Show Login Page on Refresh"
+    // Priority 1: Auth User
     if (user?.uid && usersData) {
       const match = usersData.find(u => u.id === user.uid);
-      if (match) return match.status === 'suspended' ? null : match;
+      if (match && match.status !== 'suspended') return match;
+    }
+    
+    // Priority 2: Local Session Fallback (Reverting breaking change)
+    if (localUserToken && usersData) {
+      const match = usersData.find(u => u.id === localUserToken || u.username === localUserToken || u.email === localUserToken);
+      if (match && match.status !== 'suspended') return match;
+      if (localUserToken === 'admin-master-node') {
+        return usersData.find(u => u.role === 'Master Admin') || null;
+      }
     }
     return null;
-  }, [user, usersData]);
+  }, [user, usersData, localUserToken]);
 
   // Global Inactivity Protocol: 3-Minute Auto-Logout Watchdog
   useEffect(() => {
-    if (!auth || !currentUserData) return;
+    if (!currentUserData) return;
 
     let timeoutId: NodeJS.Timeout;
-    const INACTIVITY_LIMIT = 180000; // 180,000 ms = 3 minutes
+    const INACTIVITY_LIMIT = 180000; // 3 minutes
 
     const handleInactivityLogout = () => {
-      auth.signOut();
+      if (auth) auth.signOut();
       localStorage.removeItem('jayasimha_user');
+      setLocalUserToken(null);
       toast({
         title: "Session Expired",
         description: "Session expired due to 3 minutes of inactivity. Please sign in again.",
@@ -193,20 +214,13 @@ function IndustrialERPInternal() {
       timeoutId = setTimeout(handleInactivityLogout, INACTIVITY_LIMIT);
     };
 
-    // Listen for high-frequency interaction events to keep session active
     const interactionEvents = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
-    
-    interactionEvents.forEach(event => {
-      window.addEventListener(event, resetInactivityTimer);
-    });
-
-    resetInactivityTimer(); // Initialize watchdog on mount
+    interactionEvents.forEach(event => window.addEventListener(event, resetInactivityTimer));
+    resetInactivityTimer();
 
     return () => {
       if (timeoutId) clearTimeout(timeoutId);
-      interactionEvents.forEach(event => {
-        window.removeEventListener(event, resetInactivityTimer);
-      });
+      interactionEvents.forEach(event => window.removeEventListener(event, resetInactivityTimer));
     };
   }, [auth, currentUserData, toast]);
 
@@ -214,10 +228,6 @@ function IndustrialERPInternal() {
     document.body.style.pointerEvents = 'auto';
     document.body.style.overflow = 'auto';
   }, [currentView]);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     const masterAdmin = usersData?.find(u => u.role === 'Master Admin' || u.id === 'admin-master-node');
@@ -292,15 +302,16 @@ function IndustrialERPInternal() {
 
   const isAuthorizedToView = useMemo(() => {
     if (!currentUserData) return false;
-    if (isMasterAdmin || isSuperAdmin) true;
+    if (isMasterAdmin || isSuperAdmin) return true;
     if (['overview', 'settings', 'my-portal', 'messages', 'messages-important', 'messages-archived'].includes(currentView)) return true;
     const level = effectivePermissions[currentView];
     return level && level !== 'none';
   }, [effectivePermissions, currentView, isMasterAdmin, isSuperAdmin, currentUserData]);
 
   const handleLogout = useCallback(() => {
-    auth.signOut();
+    if (auth) auth.signOut();
     localStorage.removeItem('jayasimha_user');
+    setLocalUserToken(null);
   }, [auth]);
 
   const handleSaveCustomer = useCallback((c: Customer) => {
@@ -394,7 +405,8 @@ function IndustrialERPInternal() {
         <LoginScreen 
           onLogin={(idToken) => { 
             localStorage.setItem('jayasimha_user', idToken); 
-            initiateAnonymousSignIn(auth); 
+            setLocalUserToken(idToken);
+            if (auth) initiateAnonymousSignIn(auth); 
           }} 
           users={usersData || []} 
           brandLogo={uiSettings.brandLogo} 

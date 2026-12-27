@@ -1,30 +1,78 @@
+
 "use client";
 
+import { useState, useEffect, useMemo } from 'react';
 import { LoanProjectHub } from '@/components/loan-project-hub';
 import { FirebaseClientProvider, useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
 import { ShieldAlert, RefreshCw } from 'lucide-react';
 import { collection } from 'firebase/firestore';
 import { SystemUser } from '@/lib/types';
-import { useMemo } from 'react';
 import placeholderImages from '@/app/lib/placeholder-images.json';
+import { useToast } from '@/hooks/use-toast';
 
 function StrategyHubInternal() {
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
+  const { toast } = useToast();
   
+  const [localUserToken, setLocalUserToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stored = localStorage.getItem('jayasimha_user');
+    if (stored) setLocalUserToken(stored);
+  }, []);
+
   const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db]);
   const { data: usersData, isLoading: isUsersLoading } = useCollection<SystemUser>(usersQuery);
 
   const currentUserData = useMemo(() => {
-    if (!user || !usersData) return null;
+    if (user?.uid && usersData) {
+      const match = usersData.find(u => u.id === user.uid);
+      if (match) return match;
+    }
     
-    // 1. Auth UID Match
-    // CRITICAL: We removed the localStorage fallback to enforce "Show Login Page on Refresh"
-    const authMatch = usersData.find(u => u.id === user.uid);
-    if (authMatch) return authMatch;
-
+    if (localUserToken && usersData) {
+      const match = usersData.find(u => u.id === localUserToken || u.username === localUserToken || u.email === localUserToken);
+      if (match) return match;
+      if (localUserToken === 'admin-master-node') {
+        return usersData.find(u => u.role === 'Master Admin') || null;
+      }
+    }
     return null;
-  }, [user, usersData]);
+  }, [user, usersData, localUserToken]);
+
+  // Global Inactivity Protocol: 3-Minute Auto-Logout Watchdog
+  useEffect(() => {
+    if (!currentUserData) return;
+
+    let timeoutId: NodeJS.Timeout;
+    const INACTIVITY_LIMIT = 180000; // 3 minutes
+
+    const handleInactivityLogout = () => {
+      localStorage.removeItem('jayasimha_user');
+      setLocalUserToken(null);
+      toast({
+        title: "Session Expired",
+        description: "Session expired due to 3 minutes of inactivity. Please sign in again.",
+        variant: "destructive"
+      });
+      window.location.href = '/';
+    };
+
+    const resetInactivityTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(handleInactivityLogout, INACTIVITY_LIMIT);
+    };
+
+    const interactionEvents = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    interactionEvents.forEach(event => window.addEventListener(event, resetInactivityTimer));
+    resetInactivityTimer();
+
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      interactionEvents.forEach(event => window.removeEventListener(event, resetInactivityTimer));
+    };
+  }, [currentUserData, toast]);
 
   const masterAdmin = useMemo(() => {
     return usersData?.find(u => u.role === 'Master Admin' || u.name?.toLowerCase() === 'master admin');
@@ -45,7 +93,7 @@ function StrategyHubInternal() {
   }
 
   // AUTH GATEKEEPER: Identity Authentication Required
-  if (!user || !currentUserData) {
+  if (!currentUserData) {
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center bg-[#001F3D] text-white">
         <ShieldAlert className="h-16 w-16 text-primary mb-6" />
