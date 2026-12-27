@@ -67,7 +67,8 @@ import {
   CalendarCheck,
   Loader2,
   FileDown,
-  Image as ImageIcon
+  Image as ImageIcon,
+  ShieldCheck
 } from 'lucide-react';
 import { 
   Customer, 
@@ -1712,7 +1713,7 @@ export function BillingManagement({
           </DialogHeader>
           <div className="p-10 space-y-8">
             <div className="p-6 bg-slate-50 border border-slate-100 rounded-none space-y-2">
-               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Existing Production Thread</p>
+               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Existing Production thread</p>
                <p className="text-sm font-black text-[#001F3D] uppercase">Work Order ID: {duplicateWODialog?.existingId}</p>
             </div>
             
