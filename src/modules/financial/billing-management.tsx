@@ -95,7 +95,7 @@ import { jsPDF } from 'jspdf';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { parseISO, isValid, format, isAfter, startOfToday, differenceInDays } from 'date-fns';
+import { parseISO, isValid, isAfter, startOfToday, differenceInDays } from 'date-fns';
 import { calculateAgingBucket } from './reports/aging-utils';
 
 const DOCUMENT_TYPES = [
@@ -563,7 +563,12 @@ const FullPageEditor = ({
       const base = formData.sourceDocType === 'SALES INVOICE' ? salesInvoices : proformaInvoices;
       return base.filter(r => r.customerId === formData.customerId || r.customerName === formData.customerName);
     }
-    if (isPurchaseInvoice || isProforma) {
+    if (isPurchaseInvoice) {
+      if (!formData.customerId) return [];
+      const base = formData.sourceDocType === 'PURCHASE ORDER' ? purchaseOrders : quotations;
+      return base.filter(r => r.customerId === formData.customerId || r.customerName === formData.customerName);
+    }
+    if (isProforma) {
       if (!formData.customerId) return [];
       return quotations.filter(r => r.customerId === formData.customerId || r.customerName === formData.customerName);
     }
@@ -659,7 +664,7 @@ const FullPageEditor = ({
           </div>
         </div>
         <div className="flex gap-3">
-          {parseInt(formData.revisionNumber || '0') === 0 && !readOnly && isExisting && <Button className="bg-primary text-slate-900 h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={onCreateRevision}><Copy className="h-4 w-4" /> Create Revision</Button>}
+          {parseInt(formData.revisionNumber || '0') === 0 && !readOnly && isExisting && <Button className="bg-primary text-slate-900 h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleCreateRevision}><Copy className="h-4 w-4" /> Create Revision</Button>}
           {parseInt(formData.revisionNumber || '0') > 0 && <Button variant="outline" className="bg-white/5 border-white/10 text-white hover:bg-white/10 rounded-xl px-6 h-10 font-bold uppercase text-[9px] tracking-widest" onClick={() => { setHistoryBaseNumber(formData.parentNumber || formData.number || null); setIsHistoryOpen(true); }}><RevisionIcon className="h-4 w-4 mr-2" /> History</Button>}
           <Button disabled={isGeneratingPDF} className="bg-white/10 border-white/20 text-white h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleExportPDF}>{isGeneratingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} PDF</Button>
           {!readOnly && (
@@ -696,7 +701,7 @@ const FullPageEditor = ({
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
                        <Label className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Source Type</Label>
-                       {isPurchaseInvoice || isProforma ? (
+                       {isProforma ? (
                          <Input readOnly className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase" value="QUOTATION" />
                        ) : isDeliveryChallan ? (
                          <Select disabled={readOnly} value={formData.dispatchType ?? 'FINISHED_GOODS'} onValueChange={(v: any) => setFormData(prev => ({ ...prev, dispatchType: v, recipientType: v === 'FINISHED_GOODS' ? 'CUSTOMER' : 'VENDOR', sourceDocType: v === 'FINISHED_GOODS' ? 'SALES INVOICE' : 'WORK ORDER', sourceDocId: '', referenceNumber: '', customerId: '' }))}>
@@ -709,19 +714,38 @@ const FullPageEditor = ({
                             <SelectContent className="rounded-xl">
                                {isAccountPayable ? (<><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase">PURCHASE ORDER</SelectItem><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem></>) : 
                                 isAccountReceivable ? (<><SelectItem value="SALES INVOICE" className="text-[10px] font-bold uppercase">SALES INVOICE</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase">PROFORMA INVOICE</SelectItem></>) : 
-                                isSalesInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase">PROFORMA INVOICE</SelectItem></>) : null}
+                                isSalesInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase">PROFORMA INVOICE</SelectItem></>) : 
+                                isPurchaseInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase">PURCHASE ORDER</SelectItem></>) : null}
                             </SelectContent>
                          </Select>
                        )}
                     </div>
                     <div className="space-y-1">
                        <Label className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Reference DOC #</Label>
-                       <Select disabled={readOnly || (!formData.sourceDocType && !isPurchaseInvoice && !isProforma && !isDeliveryChallan)} value={formData.sourceDocId ?? ''} onValueChange={handleSourceDocSelection}>
+                       <Select disabled={readOnly || (!formData.sourceDocType && !isProforma && !isDeliveryChallan)} value={formData.sourceDocId ?? ''} onValueChange={handleSourceDocSelection}>
                           <SelectTrigger className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase font-code"><SelectValue placeholder="Select doc..." /></SelectTrigger>
                           <SelectContent className="rounded-xl">{availableSourceDocs.map(d => (<SelectItem key={d.id} value={d.id} className="text-[10px] font-bold uppercase py-2">{d.number} {d.amount > 0 ? `(₹${d.amount?.toLocaleString('en-IN')})` : ''}</SelectItem>))}</SelectContent>
                        </Select>
                     </div>
                   </div>
+
+                  {isPurchaseInvoice && (
+                    <div className="space-y-1">
+                      <Label className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Work Order (Master Ledger)</Label>
+                      <Select disabled={readOnly} value={formData.orderId ?? ''} onValueChange={(val) => setFormData(prev => ({ ...prev, orderId: val }))}>
+                        <SelectTrigger className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase shadow-sm">
+                          <SelectValue placeholder="Link Work Order..." />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-xl shadow-2xl border-slate-100">
+                          <div className="px-2 py-1.5 text-[8px] font-bold text-slate-400 uppercase tracking-widest border-b mb-1">Production Threads</div>
+                          {orders.map(o => (
+                            <SelectItem key={o.id} value={o.id} className="text-[10px] font-bold uppercase py-2">WO #{o.id} - {o.customer}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
                   {formData.sourceDocId && (
                     <div className="p-3 bg-primary/5 rounded-xl border border-primary/10 flex justify-between items-center">
                        <div className="flex flex-col"><span className="text-[8px] font-black text-slate-400 uppercase">Source Date</span><span className="text-xs font-black text-[#001F3D]">{formData.sourceDocDate ?? '---'}</span></div>
@@ -845,7 +869,10 @@ const FullPageEditor = ({
                               <Input readOnly={readOnly || !!formData.sourceDocId} type="number" className="h-9 bg-slate-50 border-none rounded-lg text-center text-[10px] font-bold" value={item.discount ?? 0} onChange={e => handleUpdateItem(idx, {discount: Number(e.target.value)})} />
                               <Select disabled={readOnly || !!formData.sourceDocId} value={item.discountType ?? 'percentage'} onValueChange={(val: any) => handleUpdateItem(idx, {discountType: val})}>
                                 <SelectTrigger className="h-6 border-none bg-transparent text-[8px] font-bold uppercase"><SelectValue /></SelectTrigger>
-                                <SelectContent className="rounded-lg shadow-xl"><SelectItem value="percentage">%</SelectItem><SelectItem value="amount">Amt</SelectItem></SelectContent>
+                                <SelectContent className="rounded-lg shadow-xl">
+                                  <SelectItem value="percentage">%</SelectItem>
+                                  <SelectItem value="amount">Amt</SelectItem>
+                                </SelectContent>
                               </Select>
                             </div>
                           </td>
@@ -1346,7 +1373,7 @@ export function BillingManagement({
         <div className="p-8 space-y-8 no-print">
           <Tabs value={activeView} onValueChange={(v: any) => setActiveView(v)} className="w-full">
             <div className="flex flex-col md:flex-row justify-between items-center gap-6 mb-8">
-              {((initialTab !== 'quotation' && initialTab !== 'invoice' && initialTab !== 'purchase_order' && initialTab !== 'delivery_challan' && initialTab !== 'proforma' && initialTab !== 'purchase_invoice' && initialTab !== 'sale_order' && initialTab !== 'credit_note' && initialTab !== 'debit_note' && initialTab !== 'outward_payment' && initialTab !== 'inward_payment') || enableReports) ? (
+              {((initialTab === 'enquiry' || initialTab === 'payments' || initialTab === 'inward_payment') || enableReports) ? (
                 <TabsList className="bg-slate-100 p-1.5 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
                   {enableReports && <TabsTrigger value="reports" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">Reports Hub</TabsTrigger>}
                   <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">Ledger Hub</TabsTrigger>
