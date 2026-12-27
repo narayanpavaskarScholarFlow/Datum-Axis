@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -177,10 +176,22 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       if (prefilledData) {
         setCustomer(prefilledData.customer || "");
         setCustomerId(prefilledData.customerId || "");
+        
+        // AUTO-PULL CUSTOMER SHORT CODE FROM MASTER LIST
+        const custRecord = customers.find(c => c.id === prefilledData.customerId || c.name === prefilledData.customer);
+        if (custRecord) {
+          setCustomerCode(custRecord.shortCode || "");
+        } else {
+          setCustomerCode("");
+        }
+
         setQuotationId(prefilledData.number || prefilledData.quotationNumber || "");
         setJobWorkId(prefilledData.jobWorkId || "");
-        const sourceAmount = parseFloat(prefilledData.amount || prefilledData.targetBudget || "0");
-        setTargetBudget(sourceAmount.toFixed(2));
+        
+        // COMMERCIAL VALUE MATRIX: Set to 50% of Pre-GST value
+        const taxableBase = prefilledData.taxableValue || prefilledData.subTotal || 0;
+        setTargetBudget((taxableBase * 0.5).toFixed(2));
+        
         setOrderItems(prefilledData.items || []);
         setStartDateStr(new Date().toISOString().split('T')[0]);
       } else {
@@ -189,7 +200,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         setJobWorkId(""); setTypeOfWork(""); setTargetBudget(""); setOrderItems([]);
       }
     }
-  }, [orderId, prefilledData, orders]);
+  }, [orderId, prefilledData, orders, customers]);
 
   useEffect(() => {
     if (!orderId && (customerId || customer)) {
@@ -199,10 +210,10 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       
       if (custRecord) {
         if (!customerId) setCustomerId(custRecord.id);
-        if (custRecord.shortCode) setCustomerCode(custRecord.shortCode);
+        if (custRecord.shortCode && !customerCode) setCustomerCode(custRecord.shortCode);
       }
     }
-  }, [customerId, customer, customers, orderId]);
+  }, [customerId, customer, customers, orderId, customerCode]);
 
   useEffect(() => {
     if (isNew && customerCode && customerCode.length === 3 && typeOfWork) {
@@ -243,17 +254,11 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         const typeCode = matchedType?.code || "GEN";
         const counterRef = doc(db, 'production_sequences', `${customerCode}_${typeCode}`);
         
-        // 1. READS FIRST
         const counterDoc = await transaction.get(counterRef);
         
         let quoteSnap = null;
         if (isNew && quotationId) {
           quoteSnap = await transaction.get(doc(db, 'billing', quotationId));
-        }
-
-        // ONE-TO-ONE PROTOCOL: Stop if quotation already linked (Concurrency Protection)
-        if (quoteSnap?.exists() && quoteSnap.data().orderId) {
-          return { isDuplicate: true, orderId: quoteSnap.data().orderId };
         }
 
         const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
@@ -263,7 +268,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         const existingDoc = await transaction.get(existingRef);
         if (existingDoc.exists() && isNew) throw new Error(`Document identifier conflict: ${finalId}.`);
 
-        // 2. CONSTRUCT DATA
         const orderToSave: Order = {
           id: isNew ? finalId : displayId,
           customer, customerId, customerCode,
@@ -276,13 +280,10 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           routing: isNew ? [] : (orders.find(o => o.id === orderId)?.routing || [])
         };
 
-        // 3. WRITES LAST
         transaction.set(isNew ? existingRef : doc(db, 'orders', displayId), orderToSave, { merge: true });
         
         if (isNew) {
            transaction.set(counterRef, { current: nextSerial }, { merge: true });
-           
-           // TRANSITION PROTOCOL: Update back-link on source quotation
            if (quoteSnap?.exists()) {
              transaction.update(doc(db, 'billing', quotationId), {
                orderId: finalId,
@@ -300,15 +301,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
 
         return { success: true };
       });
-
-      if (result?.isDuplicate) {
-        toast({
-          title: "WORK ORDER CREATED",
-          description: `Work Order ID: ${result.orderId}`,
-        });
-        setIsCommitting(false);
-        return;
-      }
 
       toast({ title: "Work Order Committed" });
       onBack();
@@ -333,6 +325,11 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
   const isCodeMissing = useMemo(() => {
     return isNew && (customerId || customer) && (!customerCode || customerCode.length !== 3);
   }, [isNew, customerId, customer, customerCode]);
+
+  const isCustomerMasterLocked = useMemo(() => {
+    // Lock if initializing from a quote or if prefilled data exists
+    return isNew && !!quotationId;
+  }, [isNew, quotationId]);
 
   return (
     <div className="space-y-8 max-w-[1300px] mx-auto pb-20 animate-in fade-in slide-in-from-bottom-2 duration-700">
@@ -393,7 +390,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                 <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1 flex items-center gap-2">
                   <Building2 className="h-3 w-3" /> Customer Master
                 </Label>
-                <Select disabled={readOnly || isCommitting} value={customerId ?? ''} onValueChange={(id) => {
+                <Select disabled={readOnly || isCommitting || isCustomerMasterLocked} value={customerId ?? ''} onValueChange={(id) => {
                   const c = customers.find(x => x.id === id);
                   if (c) {
                     setCustomerId(id);
@@ -401,7 +398,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                     setCustomerCode(c.shortCode || "");
                   }
                 }}>
-                  <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl text-xs font-bold uppercase shadow-inner">
+                  <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl text-xs font-bold uppercase shadow-inner disabled:opacity-80">
                     <SelectValue placeholder="Identify Account..." />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl border-slate-100 shadow-2xl">
@@ -417,15 +414,15 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                   <Hash className="h-3 w-3" /> Customer Short Code
                 </Label>
                 <Input 
-                  disabled={readOnly || isCommitting}
+                  readOnly
+                  disabled
                   maxLength={3}
                   placeholder="???" 
                   className={cn(
-                    "h-12 bg-white border-2 rounded-xl text-center font-code font-black text-lg uppercase focus-visible:ring-primary/20",
-                    isCodeMissing ? "border-red-500" : "border-primary/10"
+                    "h-12 bg-slate-100 border-none rounded-xl text-center font-code font-black text-lg uppercase focus-visible:ring-primary/20 cursor-not-allowed opacity-80",
+                    isCodeMissing ? "border-red-500" : ""
                   )} 
                   value={customerCode ?? ''}
-                  onChange={(e) => setCustomerCode(e.target.value.toUpperCase())}
                 />
               </div>
 
@@ -501,6 +498,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                     />
                     <span className="absolute left-6 top-1/2 -translate-y-1/2 font-display font-bold text-2xl text-slate-300">₹</span>
                   </div>
+                  <p className="text-[8px] text-slate-400 font-medium italic mt-1 ml-1">* Auto-calculated: 50% of Pre-GST Quotation Base.</p>
                 </div>
 
                 <div className="space-y-8">
@@ -589,13 +587,16 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                 <div className="space-y-4">
                   <p className="text-[9px] font-bold uppercase text-white/30 tracking-widest">Linked Part Matrix ({orderItems.length})</p>
                   <div className="space-y-2">
-                    {orderItems.slice(0, 5).map((item, idx) => (
+                    {orderItems.map((item, idx) => (
                       <div key={idx} className="flex justify-between items-center py-2 border-b border-white/5">
-                        <span className="text-[10px] font-bold text-white/60 uppercase truncate flex-1 pr-4">{item.description}</span>
-                        <span className="text-[10px] font-bold text-primary">{item.qty} {item.unit}</span>
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                          <span className="text-[9px] font-black text-white/20 uppercase tracking-tighter">{idx + 1}.</span>
+                          <span className="text-[10px] font-bold text-white/60 uppercase truncate pr-4">
+                            {item.description} — ₹ {item.price?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
                       </div>
                     ))}
-                    {orderItems.length > 5 && <p className="text-[9px] text-white/20 font-bold uppercase text-center mt-2">+{orderItems.length - 5} More Items</p>}
                     {orderItems.length === 0 && <p className="text-[9px] text-white/20 font-bold uppercase italic text-center py-4">No Items Attached</p>}
                   </div>
                 </div>

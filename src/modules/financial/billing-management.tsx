@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -7,59 +6,64 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { 
   FileText, 
+  ShoppingCart, 
+  Truck, 
+  Building2, 
+  Receipt, 
+  Plus,
+  ChevronRight,
+  TrendingUp,
+  LayoutGrid,
   X,
   Trash2,
-  Save, 
+  Calendar,
+  Save,
   Search,
+  Filter,
+  FileBarChart,
   Edit3,
   CheckCircle2,
-  AlertTriangle,
-  ShieldCheck,
+  AlertCircle,
   Clock,
+  Briefcase,
+  PlusCircle,
+  Calculator,
   Landmark,
+  ClipboardList,
   FileBadge,
-  FileBarChart,
+  PackageSearch,
+  Target,
   DollarSign,
+  BrainCircuit,
   Printer,
+  Copy,
+  MoreHorizontal,
+  MoreVertical,
   ArrowDownLeft,
   ArrowUpRight,
   FileCheck,
   ArrowLeft,
-  Info,
-  Zap,
-  Send,
-  ImageIcon,
-  Lock,
-  History as RevisionIcon,
-  Loader2,
-  FileDown,
-  CircleDot,
   Upload,
-  MoreVertical,
-  Eye,
-  EyeOff,
-  FileSignature,
-  Copy,
-  Archive,
-  Receipt,
-  PlusCircle,
-  ChevronRight,
-  Plus as PlusIcon,
-  Building2,
-  TrendingUp,
-  Target,
-  History,
-  Hammer,
-  Wallet,
-  Truck,
-  Box,
-  Package,
-  ShoppingCart,
-  MessageCircle,
-  CalendarCheck,
   Download,
+  Link2,
+  Info,
+  Package,
+  Box,
+  Zap,
+  RotateCcw,
+  Settings2,
+  RefreshCw,
+  MoreHorizontal as Dots,
+  Maximize2,
+  Send,
+  User,
+  History,
+  Contact,
+  CreditCard,
+  FileSpreadsheet,
+  Users,
   ShieldAlert,
-  CalendarDays
+  CircleDot
 } from 'lucide-react';
 import { 
   Customer, 
@@ -523,7 +527,7 @@ const FullPageEditor = ({
   const {toast} = useToast();
   const [isConfirmCloseOpen, setIsConfirmCloseOpen] = useState(false);
 
-  const isRevised = useMemo(() => (parseInt(formData.revisionNumber || '0') > 0), [formData.revisionNumber]);
+  const isRevised = useMemo(() => (parseInt(formData.revisionNumber || '0', 10) > 0), [formData.revisionNumber]);
   const isAccountPayable = activeTab === 'outward_payment';
   const isAccountReceivable = activeTab === 'inward_payment';
   const isPurchaseInvoice = activeTab === 'purchase_invoice';
@@ -569,6 +573,7 @@ const FullPageEditor = ({
     }
     if (isSalesInvoice) {
       if (!formData.customerId) return [];
+      // ES-09: Invoices now strictly sourcing from Work Orders filtered by customer
       return orders.filter(o => o.customerId === formData.customerId && (!o.isInvoiced || o.status === 'REWORK')).map(o => ({
         id: o.id, number: o.id, date: o.startDate, amount: parseFloat(o.targetBudget || '0'), items: o.items || [], customerName: o.customer, quotationId: o.quotationId
       }));
@@ -1221,6 +1226,7 @@ export function BillingManagement({
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
   const [formData, setFormData] = useState<Partial<BillingRecord>>({});
+  const [duplicateWODialog, setDuplicateWODialog] = useState<{ record: BillingRecord, existingId: string } | null>(null);
 
   const isSalesInvoice = initialTab === 'invoice';
   const isAccountReceivable = initialTab === 'inward_payment';
@@ -1601,13 +1607,18 @@ export function BillingManagement({
                                     const existingOrder = orders.find(o => o.quotationId === r.id || o.quotationId === r.number || o.id === r.orderId);
                                     if (existingOrder || r.orderId) {
                                       const displayId = existingOrder ? existingOrder.id : (r.orderNumber || r.orderId);
-                                      toast({
-                                        title: "WORK ORDER CREATED",
-                                        description: `Work Order ID: ${displayId}`,
-                                      });
+                                      setDuplicateWODialog({ record: r, existingId: displayId });
                                       return;
                                     }
-                                    onNavigateToWorkOrder?.({ customer: r.customerName, customerId: r.customerId, quotationId: r.id, quotationNumber: r.number, items: r.items, targetBudget: r.amount?.toString() }); 
+                                    onNavigateToWorkOrder?.({ 
+                                      customer: r.customerName, 
+                                      customerId: r.customerId, 
+                                      quotationId: r.id, 
+                                      quotationNumber: r.number, 
+                                      items: r.items, 
+                                      taxableValue: r.taxableValue,
+                                      targetBudget: (r.taxableValue ? (r.taxableValue * 0.5) : 0).toString() 
+                                    }); 
                                   }} 
                                   className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"
                                 >
@@ -1674,7 +1685,52 @@ export function BillingManagement({
       )}
       <RevisionHistoryDialog historyBaseNumber={historyBaseNumber} isHistoryOpen={isHistoryOpen} setIsHistoryOpen={setIsHistoryOpen} records={records} />
       <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>{deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}<DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle></DialogHeader><div className="p-10 space-y-8">{deleteStep === 1 && (<div className="space-y-6"><Label className="text-[10px] font-black uppercase text-slate-500">PASSWORD</Label><div className="relative"><Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" value={passwordAttempt} onChange={e => setPasswordAttempt(e.target.value)} /><button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div><Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>{isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}</Button></div>)}{deleteStep === 3 && (<div className="text-center space-y-6"><p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button></div></div>)}</div></DialogContent></Dialog>
+      <Dialog open={!!duplicateWODialog} onOpenChange={(open) => !open && setDuplicateWODialog(null)}>
+        <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
+          <DialogHeader className="p-10 bg-[#001F3D] text-white flex flex-row items-center gap-6">
+            <div className="p-3 bg-white/10 rounded-2xl">
+              <ShieldAlert className="h-8 w-8 text-amber-500" />
+            </div>
+            <div>
+              <DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">WORK ORDER CREATED</DialogTitle>
+              <DialogDescription className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-1">Duplicate Creation Protocol</DialogDescription>
+            </div>
+          </DialogHeader>
+          <div className="p-10 space-y-8">
+            <div className="p-6 bg-slate-50 border border-slate-100 rounded-none space-y-2">
+               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Existing Production Thread</p>
+               <p className="text-sm font-black text-[#001F3D] uppercase">Work Order ID: {duplicateWODialog?.existingId}</p>
+            </div>
+            
+            <div className="flex flex-col gap-3">
+              <Button 
+                className="w-full h-14 bg-[#001F3D] text-white rounded-none font-black uppercase text-[10px] tracking-widest shadow-xl flex gap-3 group"
+                onClick={() => {
+                  if (duplicateWODialog) {
+                    const r = duplicateWODialog.record;
+                    onNavigateToWorkOrder?.({ 
+                      customer: r.customerName, 
+                      customerId: r.customerId, 
+                      quotationId: r.id, 
+                      quotationNumber: r.number, 
+                      items: r.items, 
+                      taxableValue: r.taxableValue,
+                      targetBudget: (r.taxableValue ? r.taxableValue * 0.5 : 0).toString() 
+                    });
+                    setDuplicateWODialog(null);
+                  }
+                }}
+              >
+                CREATE ANOTHER WORK ORDER <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </Button>
+              <Button variant="ghost" className="w-full h-12 rounded-none font-black uppercase text-[10px] text-slate-400" onClick={() => setDuplicateWODialog(null)}>
+                OK
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
     </div>
   );
-}
+};
