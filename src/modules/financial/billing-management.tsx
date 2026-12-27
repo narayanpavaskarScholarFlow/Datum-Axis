@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -72,7 +71,8 @@ import {
   Eye,
   Archive,
   AlertTriangle,
-  MessageCircleMore
+  MessageCircleMore,
+  FileSignature
 } from 'lucide-react';
 import { 
   Customer, 
@@ -1355,13 +1355,11 @@ export function BillingManagement({
           const adminRef = doc(db, 'users', masterAdmin.id);
           const orderRef = formData.type === 'invoice' && formData.sourceDocId ? doc(db, 'orders', formData.sourceDocId) : null;
           
-          // READS FIRST
           const adminDoc = await transaction.get(adminRef);
           const orderSnap = orderRef ? await transaction.get(orderRef) : null;
 
           if (orderSnap?.exists()) {
             const orderData = orderSnap.data() as Order;
-            // Concurrency Duplicate Check
             if (orderData.isInvoiced && orderData.status !== 'REWORK') {
                return { isDuplicate: true, orderId: orderData.id };
             }
@@ -1385,7 +1383,6 @@ export function BillingManagement({
             remainingBalance, updatedAt: new Date().toISOString()
           } as BillingRecord;
           
-          // WRITES LAST
           transaction.set(doc(db, 'billing', finalRecord.id!), finalRecord, { merge: true });
           transaction.update(adminRef, { [`uiSettings.numberSeries.${seriesKey}`]: { ...series, currentNumber: nextSerial } });
 
@@ -1410,10 +1407,7 @@ export function BillingManagement({
         });
 
         if (transactionResult?.isDuplicate) {
-          toast({
-            title: "Identity Conflict",
-            description: `Invoice created for ${transactionResult.orderId}`,
-          });
+          setDuplicateWODialog({ record: formData as BillingRecord, existingId: transactionResult.orderId });
           setIsSaving(false);
           return;
         }
@@ -1626,7 +1620,6 @@ export function BillingManagement({
                               {r.type === 'quotation' && (
                                 <DropdownMenuItem 
                                   onSelect={() => { 
-                                    // ONE-TO-ONE PROTOCOL: Verify if Work Order thread already exists
                                     const existingOrder = orders.find(o => o.quotationId === r.id || o.quotationId === r.number || o.id === r.orderId);
                                     if (existingOrder || r.orderId) {
                                       const displayId = existingOrder ? existingOrder.id : (r.orderNumber || r.orderId);
