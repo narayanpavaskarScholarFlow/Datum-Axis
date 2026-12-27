@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -72,7 +73,8 @@ import {
   CalendarCheck,
   CircleDot,
   ImageIcon,
-  Loader2
+  Loader2,
+  FileDown
 } from 'lucide-react';
 import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel, UISettings, BillingLineItem, ProductMaster, AdditionalCharge, BillingTemplate, PrintLayout, JobWork, NumberSeries, InventoryItem, DropdownOption } from '@/lib/types';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
@@ -1687,14 +1689,22 @@ export function BillingManagement({
               <ShieldAlert className="h-8 w-8 text-amber-500" />
             </div>
             <div>
-              <DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">WORK ORDER CREATED</DialogTitle>
-              <DialogDescription className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-1">Duplicate Creation Protocol</DialogDescription>
+              <DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">
+                {duplicateWODialog?.record.type === 'invoice' ? 'INVOICE CREATED' : 'WORK ORDER CREATED'}
+              </DialogTitle>
+              <DialogDescription className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-1">
+                {duplicateWODialog?.record.type === 'invoice' ? 'Duplicate Billing Protocol' : 'Duplicate Creation Protocol'}
+              </DialogDescription>
             </div>
           </DialogHeader>
           <div className="p-10 space-y-8">
             <div className="p-6 bg-slate-50 border border-slate-100 rounded-none space-y-2">
-               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Existing Production thread</p>
-               <p className="text-sm font-black text-[#001F3D] uppercase">Work Order ID: {duplicateWODialog?.existingId}</p>
+               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
+                 {duplicateWODialog?.record.type === 'invoice' ? 'Invoice created for' : 'Existing Production thread'}
+               </p>
+               <p className="text-sm font-black text-[#001F3D] uppercase">
+                 {duplicateWODialog?.record.type === 'invoice' ? `Work Order: ${duplicateWODialog?.existingId}` : `Work Order ID: ${duplicateWODialog?.existingId}`}
+               </p>
             </div>
             
             <div className="flex flex-col gap-3">
@@ -1708,4 +1718,4 @@ export function BillingManagement({
       <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
     </div>
   );
-}
+};
