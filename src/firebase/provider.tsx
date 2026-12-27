@@ -1,10 +1,9 @@
-
 'use client';
 
 import React, { DependencyList, createContext, useContext, ReactNode, useMemo, useState, useEffect } from 'react';
 import { FirebaseApp } from 'firebase/app';
 import { Firestore, collection, query, limit, onSnapshot } from 'firebase/firestore';
-import { Auth, User, onAuthStateChanged, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { Auth, User, onAuthStateChanged, setPersistence, inMemoryPersistence } from 'firebase/auth';
 import { FirebaseStorage } from 'firebase/storage';
 import { FirebaseErrorListener } from '@/components/FirebaseErrorListener'
 
@@ -101,8 +100,8 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({
       return;
     }
 
-    // Explicitly set persistence to local for session restoration across refresh
-    setPersistence(auth, browserLocalPersistence).catch(err => console.error("Auth persistence error:", err));
+    // CRITICAL: Set persistence to in-memory to ensure sessions clear on refresh
+    setPersistence(auth, inMemoryPersistence).catch(err => console.error("Auth persistence error:", err));
 
     const unsubscribe = onAuthStateChanged(
       auth,

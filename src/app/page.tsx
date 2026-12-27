@@ -163,21 +163,52 @@ function IndustrialERPInternal() {
 
   const currentUserData = useMemo(() => {
     // 1. Identity match from ledger using Auth UID
+    // CRITICAL: We removed the localStorage fallback to enforce "Show Login Page on Refresh"
     if (user?.uid && usersData) {
       const match = usersData.find(u => u.id === user.uid);
       if (match) return match.status === 'suspended' ? null : match;
     }
-    
-    // 2. Fallback to session token
-    if (typeof window !== 'undefined' && usersData) {
-      const erpId = localStorage.getItem('jayasimha_user');
-      if (erpId) {
-        const match = usersData.find(u => u.id === erpId);
-        if (match) return match.status === 'suspended' ? null : match;
-      }
-    }
     return null;
   }, [user, usersData]);
+
+  // Global Inactivity Protocol: 3-Minute Auto-Logout Watchdog
+  useEffect(() => {
+    if (!auth || !currentUserData) return;
+
+    let timeoutId: NodeJS.Timeout;
+    const INACTIVITY_LIMIT = 180000; // 180,000 ms = 3 minutes
+
+    const handleInactivityLogout = () => {
+      auth.signOut();
+      localStorage.removeItem('jayasimha_user');
+      toast({
+        title: "Session Expired",
+        description: "Session expired due to 3 minutes of inactivity. Please sign in again.",
+        variant: "destructive"
+      });
+    };
+
+    const resetInactivityTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(handleInactivityLogout, INACTIVITY_LIMIT);
+    };
+
+    // Listen for high-frequency interaction events to keep session active
+    const interactionEvents = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    
+    interactionEvents.forEach(event => {
+      window.addEventListener(event, resetInactivityTimer);
+    });
+
+    resetInactivityTimer(); // Initialize watchdog on mount
+
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      interactionEvents.forEach(event => {
+        window.removeEventListener(event, resetInactivityTimer);
+      });
+    };
+  }, [auth, currentUserData, toast]);
 
   useEffect(() => {
     document.body.style.pointerEvents = 'auto';
@@ -261,7 +292,7 @@ function IndustrialERPInternal() {
 
   const isAuthorizedToView = useMemo(() => {
     if (!currentUserData) return false;
-    if (isMasterAdmin || isSuperAdmin) return true;
+    if (isMasterAdmin || isSuperAdmin) true;
     if (['overview', 'settings', 'my-portal', 'messages', 'messages-important', 'messages-archived'].includes(currentView)) return true;
     const level = effectivePermissions[currentView];
     return level && level !== 'none';
@@ -467,7 +498,7 @@ function IndustrialERPInternal() {
                 {currentView === 'hr' && <HRManagement users={usersData || []} trainings={[]} assignments={assignments || []} onSaveUser={handleSaveUser} onSaveTraining={(t)=>setDocumentNonBlocking(doc(db, 'trainings', t.id), t, { merge: true })} onDeleteTraining={(id)=>deleteDocumentNonBlocking(doc(db, 'trainings', id))} onSaveAssignment={(a)=>setDocumentNonBlocking(doc(db, 'training_assignments', a.id), a, { merge: true })} onDeleteAssignment={(id)=>deleteDocumentNonBlocking(doc(db, 'training_assignments', id))} currentUser={currentUserData.id} />}
                 {currentView === 'users' && <UserManagement users={usersData || []} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} onNavigateToDetail={(id)=>{setSelectedDetailUserId(id); handleViewChange('user-detail');}} />}
                 {currentView === 'user-detail' && <UserDetailView userId={selectedDetailUserId} users={usersData || []} onBack={() => handleViewChange('users')} onSaveUser={handleSaveUser} onVerifyPortal={(n)=>{ handleViewChange('my-portal'); }} />}
-                {currentView === 'experience-studio' && <ExperienceStudio currentUser={currentUserData} />}
+                {currentView === 'experience-studio' && <ExperienceStudio currentUser={currentUser} />}
                 {currentView === 'settings' && <ProfileSettings currentUser={currentUserData.id} users={usersData || []} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} uiSettings={uiSettings} onUpdateUISettings={setUISettings} currentUserData={currentUserData} onNavigateToDetail={(id)=>{setSelectedDetailUserId(id); handleViewChange('user-detail');}} auditLogs={auditLogs || []} records={billing || []} />}
                 {currentView === 'smart-quote' && <SmartQuotingAssistant machines={machines || []} />}
                 {currentView === 'strategy-hub' && <LoanProjectHub />}

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { LoanProjectHub } from '@/components/loan-project-hub';
@@ -20,14 +19,10 @@ function StrategyHubInternal() {
     if (!user || !usersData) return null;
     
     // 1. Auth UID Match
+    // CRITICAL: We removed the localStorage fallback to enforce "Show Login Page on Refresh"
     const authMatch = usersData.find(u => u.id === user.uid);
     if (authMatch) return authMatch;
 
-    // 2. Legacy Session Token Fallback
-    const erpId = localStorage.getItem('jayasimha_user');
-    if (erpId) {
-      return usersData.find(u => u.id === erpId);
-    }
     return null;
   }, [user, usersData]);
 
