@@ -122,13 +122,25 @@ export function ShopFloorOrders({
     });
   }, [orders, searchTerm]);
 
+  // DYNAMIC EXPENSE MAPPING
+  const orderExpensesMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    billing.forEach(r => {
+      // Aggregate purchase invoices and inward material costs linked to Work Orders
+      if (r.orderId && (r.type === 'inward' || r.type === 'purchase_invoice')) {
+        map[r.orderId] = (map[r.orderId] || 0) + (r.amount || 0);
+      }
+    });
+    return map;
+  }, [billing]);
+
   const selectedOrderForBreakup = useMemo(() => {
     return orders.find(o => o.id === breakupOrderId);
   }, [orders, breakupOrderId]);
 
   const expenseBreakup = useMemo(() => {
     if (!breakupOrderId) return { external: [], internal: [], totalExternal: 0, totalInternal: 0 };
-    const external = billing.filter(r => r.type === 'inward' && r.orderId === breakupOrderId);
+    const external = billing.filter(r => (r.type === 'inward' || r.type === 'purchase_invoice') && r.orderId === breakupOrderId);
     const internalLogs = logs.filter(l => l.workOrderId === breakupOrderId);
     const internal = internalLogs.map(log => {
       const machine = machines.find(m => m.id === log.resourceId);
@@ -269,8 +281,10 @@ export function ShopFloorOrders({
 
       <div className="flex justify-between items-center pt-2">
         <div className="flex flex-col">
-          <span className="text-[8px] font-bold text-slate-400 uppercase">Target Delivery</span>
-          <span className="text-[10px] font-code font-bold text-primary">{order.endDate}</span>
+          <span className="text-[8px] font-bold text-slate-400 uppercase">Expense</span>
+          <span className="text-[10px] font-display font-bold text-slate-900">
+             ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </span>
         </div>
         <div className="flex gap-2">
           <DropdownMenu>
@@ -348,7 +362,7 @@ export function ShopFloorOrders({
                   <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">Start Date</TableHead>
                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">End Date</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400">Expense</TableHead>
+                  <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-32">Expense</TableHead>
                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer</TableHead>
                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">Project Owner</TableHead>
                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">Type of Work</TableHead>
@@ -364,14 +378,18 @@ export function ShopFloorOrders({
                     <TableCell className="text-[9px] font-code font-bold text-slate-500 uppercase">{order.startDate}</TableCell>
                     <TableCell className="text-[9px] font-code font-bold text-primary uppercase">{order.endDate}</TableCell>
                     <TableCell className="text-center">
-                      <button onClick={() => setBreakupOrderId(order.id)} className="text-xs font-display font-bold text-[#001F3D] hover:scale-110 transition-transform">
-                        {order.amountSpent || "₹ 0.00"}
+                      <button 
+                        onClick={() => setBreakupOrderId(order.id)} 
+                        className="text-xs font-display font-bold text-[#001F3D] hover:scale-110 transition-transform group/expense flex flex-col items-center justify-center gap-1"
+                      >
+                        <span className="text-[7px] font-black text-slate-300 opacity-0 group-hover/expense:opacity-100 transition-opacity uppercase tracking-tighter">View Audit</span>
+                        ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </button>
                     </TableCell>
                     <TableCell className="text-sm font-bold text-[#001F3D] uppercase tracking-tight">{order.customerCode || order.customer}</TableCell>
                     <TableCell className="text-[10px] font-bold text-slate-700 uppercase">{order.projectOwner || 'Not Assigned'}</TableCell>
                     <TableCell>
-                      <Badge variant="outline" className="text-[9px] font-bold uppercase px-3 py-1 bg-white border-slate-200 text-slate-500 whitespace-nowrap">
+                      <Badge variant="outline" className="text-[8px] font-bold uppercase px-3 py-1 bg-white border-slate-200 text-slate-500 whitespace-nowrap">
                         {order.typeOfWork || 'GENERAL'}
                       </Badge>
                     </TableCell>
@@ -524,7 +542,7 @@ export function ShopFloorOrders({
               <DialogDescription className="sr-only">Detailed financial breakup of external procurement and resource yield for this work order.</DialogDescription>
             </div>
             <Badge className="bg-[#001F3D] text-white border-none px-4 py-1.5 rounded-full font-display text-lg">
-              {selectedOrderForBreakup?.amountSpent || "₹ 0.00"}
+              ₹ {(orderExpensesMap[breakupOrderId || ''] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </Badge>
           </DialogHeader>
 
@@ -532,34 +550,43 @@ export function ShopFloorOrders({
             <div className="p-6 md:p-10 space-y-10">
               <div className="space-y-6">
                 <div className="flex items-center justify-between border-l-4 border-primary pl-4">
-                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">External Procurement</h4>
-                  <span className="text-xs font-bold text-[#001F3D]">₹ {expenseBreakup.totalExternal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">External Procurement (Matrix)</h4>
+                  <span className="text-xs font-bold text-[#001F3D]">₹ {(expenseBreakup.totalExternal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                 </div>
                 <div className="space-y-3">
                   {expenseBreakup.external.map(record => (
-                    <div key={record.id} className="p-4 bg-slate-50/50 rounded-xl flex justify-between items-center">
-                      <span className="text-xs font-bold text-slate-700 uppercase">{record.itemName || 'Supply'}</span>
-                      <span className="text-xs font-bold text-slate-900">₹ {record.amount.toLocaleString('en-IN')}</span>
+                    <div key={record.id} className="p-4 bg-slate-50/50 rounded-xl flex justify-between items-center border border-slate-100 hover:border-primary/20 transition-all group">
+                      <div className="flex flex-col">
+                        <span className="text-xs font-bold text-slate-700 uppercase">{record.customerName || 'Vendor Node'}</span>
+                        <span className="text-[9px] text-slate-400 font-code font-bold uppercase mt-1">{record.number} • {record.date}</span>
+                      </div>
+                      <span className="text-xs font-bold text-slate-900">₹ {record.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                     </div>
                   ))}
+                  {expenseBreakup.external.length === 0 && (
+                    <p className="text-[9px] text-slate-300 font-bold uppercase italic text-center py-6">No external nodes detected.</p>
+                  )}
                 </div>
               </div>
 
               <div className="space-y-6">
                 <div className="flex items-center justify-between border-l-4 border-accent pl-4">
-                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Resource Yield</h4>
-                  <span className="text-xs font-bold text-[#001F3D]">₹ {expenseBreakup.totalInternal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Resource Matrix Yield</h4>
+                  <span className="text-xs font-bold text-[#001F3D]">₹ {(expenseBreakup.totalInternal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                 </div>
                 <div className="space-y-3">
                   {expenseBreakup.internal.map(log => (
-                    <div key={log.id} className="p-4 bg-slate-50/50 rounded-xl flex justify-between items-center">
+                    <div key={log.id} className="p-4 bg-slate-50/50 rounded-xl flex justify-between items-center border border-slate-100">
                       <div className="flex flex-col">
                         <span className="text-xs font-bold text-slate-700 uppercase">{log.resourceName}</span>
-                        <span className="text-[8px] text-slate-400 font-bold uppercase">{log.hours}h @ ₹{log.rate}/hr</span>
+                        <span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{log.hours}h @ ₹{log.rate}/hr</span>
                       </div>
-                      <span className="text-xs font-bold text-slate-900">₹ {log.cost.toLocaleString('en-IN')}</span>
+                      <span className="text-xs font-bold text-slate-900">₹ {log.cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                     </div>
                   ))}
+                  {expenseBreakup.internal.length === 0 && (
+                    <p className="text-[9px] text-slate-300 font-bold uppercase italic text-center py-6">No resource logs detected.</p>
+                  )}
                 </div>
               </div>
             </div>
