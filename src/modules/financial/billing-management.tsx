@@ -44,7 +44,6 @@ import {
   ArrowUpRight,
   FileCheck,
   ArrowLeft,
-  Upload,
   Download,
   Link2,
   Info,
@@ -54,7 +53,6 @@ import {
   RotateCcw,
   Settings2,
   RefreshCw,
-  MoreHorizontal as Dots,
   Maximize2,
   Send,
   User,
@@ -73,7 +71,8 @@ import {
   Eye,
   EyeOff,
   FileSignature,
-  Archive
+  Archive,
+  AlertTriangle
 } from 'lucide-react';
 import { 
   Customer, 
