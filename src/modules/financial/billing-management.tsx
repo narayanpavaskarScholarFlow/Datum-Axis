@@ -57,7 +57,8 @@ import {
   ShoppingCart,
   MessageCircle,
   CalendarCheck,
-  Download
+  Download,
+  ShieldAlert
 } from 'lucide-react';
 import { 
   Customer, 
@@ -114,6 +115,20 @@ function numberToWords(num: number): string {
   if (decimalPart > 0) result += " AND " + convert(decimalPart) + " PAISE";
   return (result + " ONLY").trim().replace(/\s+/g, ' ');
 }
+
+const DEFAULT_PREFIXES: Record<string, string> = {
+  'quotation': 'QT',
+  'invoice': 'INV',
+  'proforma': 'PFI',
+  'delivery_challan': 'DC',
+  'purchase_order': 'PO',
+  'sale_order': 'SO',
+  'purchase_invoice': 'PI',
+  'credit_note': 'CN',
+  'debit_note': 'DN',
+  'inward_payment': 'REC',
+  'outward_payment': 'PAY'
+};
 
 const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<BillingRecord>, layout: PrintLayout, uiSettings: UISettings }) => {
   const isRevisedState = (parseInt(record.revisionNumber || '0', 10) > 0) || (record.status === 'Revised');
@@ -430,10 +445,6 @@ const RevisionHistoryDialog = ({
   );
 };
 
-/**
- * Institutional Billing Governance Node
- * Central Matrix for Quotations, Invoices, Orders and Payments.
- */
 const FullPageEditor = ({
   formData,
   setFormData,
@@ -696,7 +707,7 @@ const FullPageEditor = ({
             </Button>
           )}
           {parseInt(formData.revisionNumber || '0') > 0 && <Button variant="outline" className="bg-white/5 border-white/10 text-white hover:bg-white/10 rounded-xl px-6 h-10 font-bold uppercase text-[9px] tracking-widest" onClick={() => { setHistoryBaseNumber(formData.parentNumber || formData.number || null); setIsHistoryOpen(true); }}><RevisionIcon className="h-4 w-4 mr-2" /> History</Button>}
-          <Button disabled={isGeneratingPDF} className="bg-white/10 border-white/20 text-white h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleExportPDF}>{isGeneratingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} PDF</Button>
+          <Button disabled={isGeneratingPDF} className="bg-white/10 border-white/20 text-white h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={() => handleExportPDF()}>{isGeneratingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} PDF</Button>
           {!readOnly && (
             <>
               <Button disabled={isSaving} className="bg-[#00E5A8] hover:bg-emerald-600 text-[#001F3D] h-10 px-8 rounded-xl text-[10px] uppercase font-black tracking-widest shadow-xl flex gap-2" onClick={handleSaveAndPrint}>{isSaving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Printer className="h-4 w-4" />} Save & Print</Button>
@@ -788,7 +799,7 @@ const FullPageEditor = ({
                         </SelectTrigger>
                         <SelectContent className="rounded-xl shadow-2xl border-slate-100">
                           <div className="px-2 py-1.5 text-[8px] font-bold text-slate-400 uppercase tracking-widest border-b mb-1">Production Threads</div>
-                          {orders.map(o => (
+                          {orders.filter(o => o.customerId === formData.customerId).map(o => (
                             <SelectItem key={o.id} value={o.id} className="text-[10px] font-bold uppercase py-2">WO #{o.id} - {o.customer}</SelectItem>
                           ))}
                         </SelectContent>
@@ -940,7 +951,7 @@ const FullPageEditor = ({
                       </div>
                       {isDeliveryChallan && item.sourceQty !== undefined && (<p className="text-[8px] font-bold text-slate-400 uppercase text-center mt-1">Source: {item.sourceQty}</p>)}
                     </td>
-                    {!isDeliveryChallan ? (
+                    {!isDeliveryChallan && (
                       <>
                         <td className="p-4 border-r dark:border-border">
                           <Input 
@@ -1001,17 +1012,8 @@ const FullPageEditor = ({
                           ₹ {(item.total ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                       </>
-                    ) : (
-                      <td className="p-4">
-                        <Textarea 
-                          readOnly={readOnly} 
-                          placeholder="Technical remarks..." 
-                          className="min-h-[80px] bg-slate-50 border-none rounded-lg text-[10px] font-medium" 
-                          value={item.remarks ?? ''} 
-                          onChange={e => handleUpdateItem(idx, {remarks: e.target.value})} 
-                        />
-                      </td>
                     )}
+                    {isDeliveryChallan && <td className="p-4"><Textarea readOnly={readOnly} placeholder="Technical remarks..." className="min-h-[80px] bg-slate-50 border-none rounded-lg text-[10px] font-medium" value={item.remarks ?? ''} onChange={e => handleUpdateItem(idx, {remarks: e.target.value})} /></td>}
                     <td className="p-4 text-center no-print">{!readOnly && !formData.sourceDocId && <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-300 hover:text-red-500" onClick={() => handleRemoveItem(idx)}><Trash2 className="h-4 w-4" /></Button>}</td>
                   </tr>
                 ))}
@@ -1238,6 +1240,8 @@ export function BillingManagement({
     return isApplicableType && isRevisedState && !isDraft;
   }, [formData.type, formData.revisionNumber, formData.status, initialTab]);
 
+  const isGstApplicable = useMemo(() => formData.taxMode !== 'WITHOUT_GST', [formData.taxMode]);
+
   const totals = useMemo(() => {
     const items = formData.items || [];
     let totalBase = 0; let totalQuotation = 0; let totalTaxAmt = 0;
@@ -1273,8 +1277,6 @@ export function BillingManagement({
     const docType = initialTab === 'invoice' ? 'invoice' : initialTab;
     return uiSettings.allLayouts?.find(l => l.documentType === docType && l.status === 'Active');
   }, [uiSettings.allLayouts, initialTab]);
-
-  const isGstApplicable = useMemo(() => formData.taxMode !== 'WITHOUT_GST', [formData.taxMode]);
 
   const handleOpenForm = (type: string, record?: BillingRecord, isView: boolean = false) => {
     setIsViewMode(isView);
@@ -1579,4 +1581,3 @@ export function BillingManagement({
     </div>
   );
 };
-    
