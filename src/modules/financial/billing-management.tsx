@@ -58,7 +58,8 @@ import {
   MessageCircle,
   CalendarCheck,
   Download,
-  ShieldAlert
+  ShieldAlert,
+  CalendarDays
 } from 'lucide-react';
 import { 
   Customer, 
@@ -75,7 +76,8 @@ import {
   PrintLayout, 
   JobWork, 
   NumberSeries, 
-  InventoryItem 
+  InventoryItem,
+  DropdownOption 
 } from '@/lib/types';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -445,6 +447,10 @@ const RevisionHistoryDialog = ({
   );
 };
 
+/**
+ * Institutional Billing Governance Node
+ * Central Matrix for Quotations, Invoices, Orders and Payments.
+ */
 const FullPageEditor = ({
   formData,
   setFormData,
@@ -489,7 +495,7 @@ const FullPageEditor = ({
   handleExportPDF: () => void;
   handleSave: () => void;
   handleSaveAndPrint: () => void;
-  onCreateRevision?: () => void;
+  onCreateRevision: () => void;
   customers: Customer[];
   vendors: Vendor[];
   products: ProductMaster[];
@@ -1333,17 +1339,32 @@ export function BillingManagement({
         const masterAdmin = users.find(u => u.role === 'Master Admin' || u.id === 'admin-master-node' || u.role === 'Super Master Admin');
         if (!masterAdmin) throw new Error("Administrative node not identified.");
         
-        await runTransaction(db, async (transaction) => {
+        const transactionResult = await runTransaction(db, async (transaction) => {
           const adminRef = doc(db, 'users', masterAdmin.id);
+          const orderRef = formData.type === 'invoice' && formData.sourceDocId ? doc(db, 'orders', formData.sourceDocId) : null;
+          
+          // READS FIRST
           const adminDoc = await transaction.get(adminRef);
+          const orderSnap = orderRef ? await transaction.get(orderRef) : null;
+
+          if (orderSnap?.exists()) {
+            const orderData = orderSnap.data() as Order;
+            // Friendly Duplicate Protection
+            if (orderData.isInvoiced && orderData.status !== 'REWORK') {
+               return { isDuplicate: true, orderId: orderData.id };
+            }
+          }
+
           let settings: UISettings = { ...uiSettings };
           if (adminDoc.exists()) settings = { ...settings, ...(adminDoc.data()?.uiSettings || {}) };
+          
           const currentNumberSeries = settings.numberSeries || {};
           let series = currentNumberSeries[seriesKey];
           if (!series) {
             const defaultPrefix = DEFAULT_PREFIXES[formData.type || ''] || 'DOC';
             series = { prefix: defaultPrefix, startingNumber: 1, currentNumber: 0, length: 3, fyFormat: 'YY-YY', separator: '-', resetEveryFY: true, manualOverride: false } as any;
           }
+          
           let nextSerial = (series!.currentNumber || 0) + 1;
           const finalDocNumber = formatDocNumber(series!.prefix, nextSerial, series!.length, fy);
           const finalRecord = { 
@@ -1352,27 +1373,19 @@ export function BillingManagement({
             remainingBalance, updatedAt: new Date().toISOString()
           } as BillingRecord;
           
+          // WRITES LAST
           transaction.set(doc(db, 'billing', finalRecord.id!), finalRecord, { merge: true });
           transaction.update(adminRef, { [`uiSettings.numberSeries.${seriesKey}`]: { ...series, currentNumber: nextSerial } });
 
-          // DUPLICATE PROTECTION: Mark order as invoiced
-          if (formData.type === 'invoice' && formData.sourceDocId) {
-            const orderRef = doc(db, 'orders', formData.sourceDocId);
-            const orderSnap = await transaction.get(orderRef);
-            if (orderSnap.exists()) {
-              const orderData = orderSnap.data() as Order;
-              if (orderData.isInvoiced && orderData.status !== 'REWORK') {
-                throw new Error("Invoice already exists for this Work Order. To create another invoice, please reopen the Work Order as 'Rework'.");
-              }
-              transaction.update(orderRef, { 
-                isInvoiced: true, 
-                invoiceId: finalRecord.id, 
-                invoiceNumber: finalRecord.number, 
-                status: 'Invoiced',
-                reworkAllowed: false,
-                updatedAt: new Date().toISOString() 
-              });
-            }
+          if (formData.type === 'invoice' && orderRef) {
+            transaction.update(orderRef, { 
+              isInvoiced: true, 
+              invoiceId: finalRecord.id, 
+              invoiceNumber: finalRecord.number, 
+              status: 'Invoiced',
+              reworkAllowed: false,
+              updatedAt: new Date().toISOString() 
+            });
           }
 
           if (isPaymentType && formData.sourceDocId) {
@@ -1380,7 +1393,19 @@ export function BillingManagement({
             const nextStatus = remainingBalance <= 0 ? 'Paid' : 'PARTIALLY PAID';
             transaction.update(sourceRef, { status: nextStatus, updatedAt: new Date().toISOString() });
           }
+
+          return { success: true };
         });
+
+        if (transactionResult?.isDuplicate) {
+          toast({
+            title: "Identity Conflict",
+            description: `Invoice created for ${transactionResult.orderId}`,
+          });
+          setIsSaving(false);
+          return;
+        }
+
         toast({ title: "Ledger Synchronized" });
       } else {
         const finalRecord = { ...formData, subTotal: totals.totalBase, discountTotal: totals.totalBase - totals.totalQuotation, taxableValue: totals.totalQuotation, taxTotal: totals.totalTaxAmt, amount: finalAmount, previouslyProcessedAmount, remainingBalance, updatedAt: new Date().toISOString() } as BillingRecord;
@@ -1598,8 +1623,10 @@ export function BillingManagement({
         </div>
       )}
       <RevisionHistoryDialog historyBaseNumber={historyBaseNumber} isHistoryOpen={isHistoryOpen} setIsHistoryOpen={setIsHistoryOpen} records={records} />
-      <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>{deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}<DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle></DialogHeader><div className="p-10 space-y-8">{deleteStep === 1 && (<div className="space-y-6"><Label className="text-[10px] font-black uppercase text-slate-500">PASSWORD</Label><div className="relative"><Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} /><button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div><Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>{isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}</Button></div>)}{deleteStep === 3 && (<div className="text-center space-y-6"><p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button></div></div>)}</div></DialogContent></Dialog>
+      <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>{deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}<DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle></DialogHeader><div className="p-10 space-y-8">{deleteStep === 1 && (<div className="space-y-6"><Label className="text-[10px] font-black uppercase text-slate-500">PASSWORD</Label><div className="relative"><Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" value={passwordAttempt} onChange={e => setPasswordAttempt(e.target.value)} /><button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div><Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>{isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}</Button></div>)}{deleteStep === 3 && (<div className="text-center space-y-6"><p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button></div></div>)}</div></DialogContent></Dialog>
       <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
     </div>
   );
-}
+};
+
+export { FullPageEditor };
