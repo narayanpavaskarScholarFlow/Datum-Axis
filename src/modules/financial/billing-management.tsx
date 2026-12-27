@@ -44,6 +44,7 @@ import {
   ArrowUpRight,
   FileCheck,
   ArrowLeft,
+  Upload,
   Download,
   Link2,
   Info,
@@ -69,10 +70,9 @@ import {
   Image as ImageIcon,
   ShieldCheck,
   Eye,
-  EyeOff,
-  FileSignature,
   Archive,
-  AlertTriangle
+  AlertTriangle,
+  MessageCircleMore
 } from 'lucide-react';
 import { 
   Customer, 
@@ -1172,7 +1172,7 @@ const FullPageEditor = ({
                     <div className="flex justify-between items-center text-[11px] font-bold text-slate-400 uppercase"><span>SOURCE DOC TOTAL</span><span>₹ {(formData.sourceDocTotal ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>
                     <div className="flex justify-between items-center text-[11px] font-bold text-slate-400 uppercase"><span>PREVIOUS VALID RECEIPTS</span><span>₹ {(previouslyProcessedAmount ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>
                     <div className="bg-[#FFFDE7] dark:bg-slate-800/80 p-6 -mx-8 flex justify-between items-center border-y-2 border-[#001F3D] dark:border-primary shadow-inner"><span className="text-sm font-black uppercase text-[#001F3D] dark:text-primary ml-4">{isAccountReceivable ? 'RECEIVED AMOUNT' : 'PAYMENT AMOUNT'}</span><span className="text-2xl font-display font-black text-[#001F3D] dark:text-primary mr-4">₹ {(formData.amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span></div>
-                    <div className="pt-4 border-t space-y-4"><div className="flex justify-between items-center text-rose-600 font-bold text-[11px] uppercase tracking-widest"><span>PENDING PAYMENT BALANCE</span><span>₹ {(remainingBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div><div className="h-1 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-rose-500" style={{ width: `${Math.max(0, Math.min(100, (remainingBalance / (formData.sourceDocTotal || 1)) * 100))}%` }} /></div></div>
+                    <div className="pt-4 border-t space-y-4"><div className="flex justify-between items-center text-rose-600 font-bold text-[11px] uppercase tracking-widest"><span>PENDING PAYMENT BALANCE</span><span>₹ {(remainingBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div><div className="h-1 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-rose-50" style={{ width: `${Math.max(0, Math.min(100, (remainingBalance / (formData.sourceDocTotal || 1)) * 100))}%` }} /></div></div>
                   </div>
                 ) : (
                   <div className="space-y-4 pt-4">
