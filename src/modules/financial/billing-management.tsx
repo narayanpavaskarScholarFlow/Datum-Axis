@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -574,6 +573,11 @@ const FullPageEditor = ({
     }
     if (isSalesInvoice) {
       if (!formData.customerId) return [];
+      if (formData.sourceDocType === 'WORK ORDER') {
+        return orders.filter(o => o.customerId === formData.customerId).map(o => ({
+          id: o.id, number: o.id, date: o.startDate, amount: parseFloat(o.targetBudget || '0'), items: o.items || [], customerName: o.customer, quotationId: o.quotationId
+        }));
+      }
       const base = formData.sourceDocType === 'PROFORMA INVOICE' ? proformaInvoices : quotations;
       return base.filter(r => r.customerId === formData.customerId || r.customerName === formData.customerName);
     }
@@ -582,20 +586,60 @@ const FullPageEditor = ({
 
   const handleSourceDocSelection = (docId: string) => {
     const docItem = availableSourceDocs.find(d => d.id === docId);
-    if (docItem) {
-      const updates: any = {
-        sourceDocId: docItem.id, referenceNumber: docItem.number, sourceDocDate: docItem.date, sourceDocTotal: docItem.amount,
-        items: (docItem.items || []).map((i: any) => ({ ...i, sourceQty: i.qty, total: isDeliveryChallan ? 0 : i.total, price: isDeliveryChallan ? 0 : i.price, gstRate: isDeliveryChallan ? 0 : i.gstRate })), 
-        subTotal: isDeliveryChallan ? 0 : (docItem.subTotal || 0),
-        taxableValue: isDeliveryChallan ? 0 : (docItem.taxableValue || 0),
-        taxTotal: isDeliveryChallan ? 0 : (docItem.taxTotal || 0),
-        additionalChargesList: isDeliveryChallan ? [] : JSON.parse(JSON.stringify(docItem.additionalChargesList || [])),
-      };
-      if (isAccountReceivable && formData.sourceDocType === 'PROFORMA INVOICE') updates.paymentType = 'ADVANCE PAYMENT';
-      if (formData.paymentType === 'FULL PAYMENT') updates.amount = (docItem.amount || 0) - previouslyProcessedAmount;
-      setFormData(prev => ({ ...prev, ...updates }));
-      toast({ title: "Source Node Synchronized" });
+    if (!docItem) return;
+
+    if (isSalesInvoice && formData.sourceDocType === 'WORK ORDER') {
+      const selectedOrder = orders.find(o => o.id === docId);
+      const linkedQuotation = quotations.find(q => q.id === selectedOrder?.quotationId || q.number === selectedOrder?.quotationId);
+
+      if (linkedQuotation) {
+        const updates: any = {
+          orderId: selectedOrder?.id,
+          sourceDocId: selectedOrder?.id,
+          quotationId: linkedQuotation.id,
+          referenceNumber: linkedQuotation.number,
+          sourceDocDate: linkedQuotation.date,
+          sourceDocTotal: linkedQuotation.amount,
+          customerId: linkedQuotation.customerId,
+          customerName: linkedQuotation.customerName,
+          address: linkedQuotation.address,
+          shipTo: linkedQuotation.shipTo || linkedQuotation.address,
+          taxMode: linkedQuotation.taxMode || 'WITH_GST',
+          items: JSON.parse(JSON.stringify(linkedQuotation.items || [])),
+          subTotal: linkedQuotation.subTotal || 0,
+          taxableValue: linkedQuotation.taxableValue || 0,
+          taxTotal: linkedQuotation.taxTotal || 0,
+          additionalChargesList: JSON.parse(JSON.stringify(linkedQuotation.additionalChargesList || [])),
+        };
+        setFormData(prev => ({ ...prev, ...updates }));
+        toast({ title: "Quotation Synchronized", description: `Linked Quote #${linkedQuotation.number} imported.` });
+      } else {
+        setFormData(prev => ({
+          ...prev,
+          orderId: selectedOrder?.id,
+          sourceDocId: selectedOrder?.id,
+          referenceNumber: 'NO_LINKED_QUOTATION',
+          customerId: selectedOrder?.customerId || prev.customerId,
+          customerName: selectedOrder?.customer || prev.customerName,
+          items: JSON.parse(JSON.stringify(selectedOrder?.items || []))
+        }));
+        toast({ variant: "destructive", title: "Identity Alert", description: "No linked quotation found for this Work Order." });
+      }
+      return;
     }
+
+    const updates: any = {
+      sourceDocId: docItem.id, referenceNumber: docItem.number, sourceDocDate: docItem.date, sourceDocTotal: docItem.amount,
+      items: (docItem.items || []).map((i: any) => ({ ...i, sourceQty: i.qty, total: isDeliveryChallan ? 0 : i.total, price: isDeliveryChallan ? 0 : i.price, gstRate: isDeliveryChallan ? 0 : i.gstRate })), 
+      subTotal: isDeliveryChallan ? 0 : (docItem.subTotal || 0),
+      taxableValue: isDeliveryChallan ? 0 : (docItem.taxableValue || 0),
+      taxTotal: isDeliveryChallan ? 0 : (docItem.taxTotal || 0),
+      additionalChargesList: isDeliveryChallan ? [] : JSON.parse(JSON.stringify(docItem.additionalChargesList || [])),
+    };
+    if (isAccountReceivable && formData.sourceDocType === 'PROFORMA INVOICE') updates.paymentType = 'ADVANCE PAYMENT';
+    if (formData.paymentType === 'FULL PAYMENT') updates.amount = (docItem.amount || 0) - previouslyProcessedAmount;
+    setFormData(prev => ({ ...prev, ...updates }));
+    toast({ title: "Source Node Synchronized" });
   };
 
   const handleUpdateItem = (idx: number, updates: Partial<BillingLineItem>) => {
@@ -719,10 +763,16 @@ const FullPageEditor = ({
                          <Select disabled={readOnly || !formData.customerId} value={formData.sourceDocType ?? ''} onValueChange={(val: any) => setFormData(prev => ({ ...prev, sourceDocType: val, sourceDocId: '', referenceNumber: '' }))}>
                             <SelectTrigger className="h-10 bg-slate-50 border-none rounded-xl text-[10px] font-bold uppercase"><SelectValue placeholder="Select type..." /></SelectTrigger>
                             <SelectContent className="rounded-xl">
-                               {isAccountPayable ? (<><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase">PURCHASE ORDER</SelectItem><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem></>) : 
-                                isAccountReceivable ? (<><SelectItem value="SALES INVOICE" className="text-[10px] font-bold uppercase">SALES INVOICE</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase">PROFORMA INVOICE</SelectItem></>) : 
-                                isSalesInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase">PROFORMA INVOICE</SelectItem></>) : 
-                                isPurchaseInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase">QUOTATION</SelectItem><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase">PURCHASE ORDER</SelectItem></>) : null}
+                               {isAccountPayable ? (<><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase py-2">PURCHASE ORDER</SelectItem><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase py-2">QUOTATION</SelectItem></>) : 
+                                isAccountReceivable ? (<><SelectItem value="SALES INVOICE" className="text-[10px] font-bold uppercase py-2">SALES INVOICE</SelectItem><SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase py-2">PROFORMA INVOICE</SelectItem></>) : 
+                                isSalesInvoice ? (
+                                  <>
+                                    <SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase py-2">QUOTATION</SelectItem>
+                                    <SelectItem value="PROFORMA INVOICE" className="text-[10px] font-bold uppercase py-2">PROFORMA INVOICE</SelectItem>
+                                    <SelectItem value="WORK ORDER" className="text-[10px] font-bold uppercase py-2">WORK ORDER</SelectItem>
+                                  </>
+                                ) : 
+                                isPurchaseInvoice ? (<><SelectItem value="QUOTATION" className="text-[10px] font-bold uppercase py-2">QUOTATION</SelectItem><SelectItem value="PURCHASE ORDER" className="text-[10px] font-bold uppercase py-2">PURCHASE ORDER</SelectItem></>) : null}
                             </SelectContent>
                          </Select>
                        )}
@@ -757,6 +807,13 @@ const FullPageEditor = ({
                     <div className="p-3 bg-primary/5 rounded-xl border border-primary/10 flex justify-between items-center">
                        <div className="flex flex-col"><span className="text-[8px] font-black text-slate-400 uppercase">Source Date</span><span className="text-xs font-black text-[#001F3D]">{formData.sourceDocDate ?? '---'}</span></div>
                        {!isPurchaseInvoice && !isProforma && !isSalesInvoice && !isDeliveryChallan && (<div className="flex flex-col text-right"><span className="text-[8px] font-black text-slate-400 uppercase">{isAccountPayable ? 'Paid Till Date' : 'Received Till Date'}</span><span className="text-xs font-black text-rose-500">₹ {(previouslyProcessedAmount ?? 0).toLocaleString('en-IN')}</span></div>)}
+                    </div>
+                  )}
+
+                  {formData.sourceDocType === 'WORK ORDER' && formData.sourceDocId && formData.referenceNumber === 'NO_LINKED_QUOTATION' && (
+                    <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl flex items-start gap-3">
+                       <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                       <p className="text-[9px] font-bold text-amber-700 uppercase leading-tight">No linked quotation found for this Work Order. Fields remain editable.</p>
                     </div>
                   )}
                </div>
@@ -1254,6 +1311,8 @@ export function BillingManagement({
     return uiSettings.allLayouts?.find(l => l.documentType === docType && l.status === 'Active');
   }, [uiSettings.allLayouts, initialTab]);
 
+  const isGstApplicable = useMemo(() => formData.taxMode !== 'WITHOUT_GST', [formData.taxMode]);
+
   const handleOpenForm = (type: string, record?: BillingRecord, isView: boolean = false) => {
     setIsViewMode(isView);
     if (record) { setEditingRecordId(record.id); setFormData(record); }
@@ -1487,7 +1546,12 @@ export function BillingManagement({
                   {initialTab === 'inward_payment' && <TabsTrigger value="outstanding" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">Outstanding Matrix</TabsTrigger>}
                 </TabsList>
               ) : <div />}
-              {activeView === 'ledger' && <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black"><PlusIcon className="h-4 w-4" /> NEW {initialTab.toUpperCase()}</Button>}
+              {activeView === 'ledger' && (initialTab !== 'quotation') && <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black"><PlusIcon className="h-4 w-4" /> NEW {initialTab.toUpperCase()}</Button>}
+              {activeView === 'ledger' && (initialTab === 'quotation') && (
+                <div className="ml-auto">
+                  <Button onClick={() => handleOpenForm(initialTab)} className="rounded-none h-11 px-8 font-bold uppercase text-[10px] shadow-xl flex gap-3 bg-[#001F3D] text-white hover:bg-black"><PlusIcon className="h-4 w-4" /> NEW {initialTab.toUpperCase()}</Button>
+                </div>
+              )}
             </div>
 
             <TabsContent value="ledger" className="m-0 space-y-8">
@@ -1577,7 +1641,7 @@ export function BillingManagement({
                     {formData.type !== 'delivery_challan' && (
                       <>
                         <th className="p-2 text-right w-[24mm] pr-2">RATE</th>
-                        {formData.taxMode !== 'WITHOUT_GST' && <th className="p-2 text-center w-[12mm]">GST</th>}
+                        {isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}
                         <th className="p-2 text-right w-[24mm] pr-4">TOTAL</th>
                       </>
                     )}
@@ -1594,7 +1658,7 @@ export function BillingManagement({
                       {formData.type !== 'delivery_challan' && (
                         <>
                           <td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>
-                          {formData.taxMode !== 'WITHOUT_GST' && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}
+                          {isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}
                           <td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td>
                         </>
                       )}
