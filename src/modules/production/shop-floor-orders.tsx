@@ -33,7 +33,8 @@ import {
   EyeOff,
   X,
   ShieldAlert,
-  UserCheck
+  UserCheck,
+  RotateCcw
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -52,11 +53,9 @@ import {
   DropdownMenuSeparator, 
   DropdownMenuTrigger 
 } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { OrderDetails } from './order-details';
-import { OperationsStatus } from './operations-status';
 import { useFirestore, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
@@ -150,6 +149,7 @@ export function ShopFloorOrders({
       case 'Inspection': return "bg-purple-50 text-purple-700 border-purple-100";
       case 'Dispatch': return "bg-emerald-50 text-emerald-700 border-emerald-100";
       case 'Completed': return "bg-[#001F3D] text-white border-[#001F3D]";
+      case 'REWORK': return "bg-rose-50 text-rose-700 border-rose-200 animate-pulse";
       default: return "bg-slate-50 text-slate-400 border-slate-100";
     }
   };
@@ -199,6 +199,19 @@ export function ShopFloorOrders({
     toast({ title: "Node Purged", description: `Work Order #${recordToDelete.id} destroyed. Source Quotation unlocked.` });
     setIsDeleteDialogOpen(false);
     setRecordToDelete(null);
+  };
+
+  const handleReopenAsRework = (order: Order) => {
+    updateDocumentNonBlocking(doc(db, 'orders', order.id), {
+      status: 'REWORK',
+      isInvoiced: false,
+      reworkAllowed: true,
+      updatedAt: new Date().toISOString()
+    });
+    toast({
+      title: "Protocol Reopened",
+      description: `Order #${order.id} transitioned to REWORK. Re-invoicing enabled.`,
+    });
   };
 
   const handleEditClick = (id: string) => {
@@ -271,6 +284,9 @@ export function ShopFloorOrders({
               {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleEditClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-3.5 w-3.5" /> Edit Work Order</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => handlePrintClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Printer className="h-3.5 w-3.5" /> Print Work Order</DropdownMenuItem>
               <DropdownMenuSeparator />
+              {(order.isInvoiced || order.status === 'Completed') && !isLedgerReadOnly && (
+                <DropdownMenuItem onSelect={() => handleReopenAsRework(order)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-rose-600"><RotateCcw className="h-3.5 w-3.5" /> Reopen as Rework</DropdownMenuItem>
+              )}
               {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleDeleteClick(order)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /> Delete Work Order</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -386,6 +402,9 @@ export function ShopFloorOrders({
                           {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleEditClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-3.5 w-3.5" /> Edit Work Order</DropdownMenuItem>}
                           <DropdownMenuItem onSelect={() => handlePrintClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Printer className="h-3.5 w-3.5" /> Print Work Order</DropdownMenuItem>
                           <DropdownMenuSeparator />
+                          {(order.isInvoiced || order.status === 'Completed') && !isLedgerReadOnly && (
+                            <DropdownMenuItem onSelect={() => handleReopenAsRework(order)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-rose-600"><RotateCcw className="h-3.5 w-3.5" /> Reopen as Rework</DropdownMenuItem>
+                          )}
                           {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleDeleteClick(order)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /> Delete Work Order</DropdownMenuItem>}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -406,17 +425,19 @@ export function ShopFloorOrders({
              <DialogDescription>Read-only view of Work Order identification and commercial metadata.</DialogDescription>
            </DialogHeader>
            <div className="flex-1 overflow-y-auto">
-              <OrderDetails 
-                readOnly 
-                orderId={viewOrderId} 
-                orders={orders} 
-                customers={customers || []} 
-                staff={users} 
-                billing={billing} 
-                uiSettings={uiSettings!} 
-                onBack={() => setViewOrderId(null)} 
-                onSave={() => {}} 
-              />
+              {viewOrderId && (
+                <OrderDetails 
+                  readOnly 
+                  orderId={viewOrderId} 
+                  orders={orders} 
+                  customers={customers || []} 
+                  staff={users} 
+                  billing={billing} 
+                  uiSettings={uiSettings!} 
+                  onBack={() => setViewOrderId(null)} 
+                  onSave={() => {}} 
+                />
+              )}
            </div>
         </DialogContent>
       </Dialog>
