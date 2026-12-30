@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect } from 'react';
@@ -15,9 +14,6 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
-  Cpu,
-  Settings,
-  Shield,
   CircleCheck
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
@@ -57,41 +53,36 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
     
     setIsLoading(true);
     
-    try {
-      // Industrial Simulation Gateway Protocol
-      setTimeout(() => {
-        try {
-          const foundUser = users.find(u => 
-            (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
-            (u.name && u.name.toLowerCase() === username.toLowerCase()) || 
-            (u.email && u.email.toLowerCase() === username.toLowerCase()) ||
-            (u.id && u.id.toLowerCase() === username.toLowerCase())
-          );
-          
-          const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
-          const isSuperMasterAdmin = (username.toLowerCase() === 'super master admin' || username.toLowerCase() === 'superadmin') && password === 'superadmin123';
-          const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
+    // Industrial Simulation Gateway Protocol
+    setTimeout(() => {
+      try {
+        const foundUser = users.find(u => 
+          (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
+          (u.name && u.name.toLowerCase() === username.toLowerCase()) || 
+          (u.email && u.email.toLowerCase() === username.toLowerCase()) ||
+          (u.id && u.id.toLowerCase() === username.toLowerCase())
+        );
+        
+        const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
+        const isSuperMasterAdmin = (username.toLowerCase() === 'super master admin' || username.toLowerCase() === 'superadmin') && password === 'superadmin123';
+        const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
 
-          if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
-            let identityToken = foundUser ? foundUser.id : isSuperMasterAdmin ? 'admin-master-node' : 'admin-master-node';
-            onLogin(identityToken);
-          } else {
-            throw new Error("Secure gateway rejected identity credentials. Integrity check failed.");
-          }
-        } catch (err: any) {
-          setErrorMsg(err.message);
-          toast({ 
-            variant: "destructive", 
-            title: "Authentication Failed", 
-            description: err.message 
-          });
-          setIsLoading(false);
+        if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
+          let identityToken = foundUser ? foundUser.id : 'admin-master-node';
+          onLogin(identityToken);
+        } else {
+          throw new Error("Secure gateway rejected identity credentials. Integrity check failed.");
         }
-      }, 800);
-    } catch (err: any) {
-      setErrorMsg(err.message);
-      setIsLoading(false);
-    }
+      } catch (err: any) {
+        setErrorMsg(err.message);
+        toast({ 
+          variant: "destructive", 
+          title: "Authentication Failed", 
+          description: err.message 
+        });
+        setIsLoading(false);
+      }
+    }, 800);
   };
 
   const capabilities = [
@@ -105,16 +96,29 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
     <div className="min-h-screen w-full flex bg-white font-body overflow-hidden">
       
       {/* LEFT PANEL: HERO & BRANDING (55%) */}
-      <div className="hidden lg:flex lg:w-[55%] bg-[#0F2A4A] relative overflow-hidden flex-col p-16 justify-between border-r border-white/5">
+      <div className="hidden lg:flex lg:w-[55%] bg-[#0B3B73] relative overflow-hidden flex-col p-16 justify-between border-r border-white/5">
         
+        {/* NATIVE HTML5 VIDEO BACKGROUND */}
+        <video 
+          src="/videos/datum-bg.mp4"
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="absolute inset-0 h-full w-full object-cover z-0"
+        />
+
+        {/* GRADIENT OVERLAY */}
+        <div className="absolute inset-0 z-1 bg-gradient-to-tr from-[#0B3B73]/90 via-[#0B3B73]/65 to-[#0B3B73]/40 pointer-events-none" />
+
         {/* Technical CAD Grid Overlay */}
-        <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ 
+        <div className="absolute inset-0 opacity-10 pointer-events-none z-2" style={{ 
           backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
           backgroundSize: '40px 40px' 
         }} />
         
         {/* Signal Red Accent Stripe */}
-        <div className="absolute top-0 right-0 w-32 h-full bg-[#E10600] opacity-10 -mr-16 transform skew-x-[-15deg] pointer-events-none" />
+        <div className="absolute top-0 right-0 w-32 h-full bg-[#E10600] opacity-10 -mr-16 transform skew-x-[-15deg] pointer-events-none z-2" />
 
         {/* Top Branding Block */}
         <div className="relative z-10 flex items-center gap-4 animate-in slide-in-from-left duration-700">
@@ -193,6 +197,7 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
                     className="h-14 bg-slate-50 border-slate-200 text-slate-900 text-sm font-bold rounded-xl pl-12 focus-visible:ring-[#0F2A4A]/20 focus-visible:border-[#0F2A4A] transition-all"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
+                    autoComplete="username"
                   />
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300 group-focus-within:text-[#0F2A4A] transition-colors" />
                 </div>
@@ -207,6 +212,7 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
                     className="h-14 bg-slate-50 border-slate-200 text-slate-900 text-sm font-bold rounded-xl pl-12 pr-14 focus-visible:ring-[#0F2A4A]/20 focus-visible:border-[#0F2A4A] transition-all"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
                   />
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300 group-focus-within:text-[#0F2A4A] transition-colors" />
                   <button 

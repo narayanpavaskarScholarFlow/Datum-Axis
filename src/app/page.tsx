@@ -1,11 +1,11 @@
-
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { SidebarNav } from '@/components/sidebar-nav';
 import { ViewType, WorkLogEntry as WorkLogEntryType, SystemUser, Customer, Order, Machine, Vendor, InventoryItem, BillingRecord, PermissionLevel, UISettings, TrainingAssignment, QualityReport, UserLeave, SalarySlip, ViewMetadata, ProductMaster, AuditLog, JobWork, ACCESS_NODES, STAGE2_TABS } from '@/lib/types';
-import { PERMISSION_ORDER } from '@/lib/utils';
+import { PERMISSION_ORDER, erpRecoveryProtocol } from '@/lib/utils';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 // DYNAMIC LOADING FOR HEAVY MODULE NODES
 const ShopFloorOverview = dynamic(() => import('@/modules/command-center/shop-floor-overview').then(m => m.ShopFloorOverview), { ssr: false });
@@ -42,6 +42,7 @@ const UserManagement = dynamic(() => import('@/modules/administration/user-manag
 const UserDetailView = dynamic(() => import('@/modules/administration/user-detail-view').then(m => m.UserDetailView), { ssr: false });
 const ProfileSettings = dynamic(() => import('@/modules/administration/profile-settings').then(m => m.ProfileSettings), { ssr: false });
 const ExperienceStudio = dynamic(() => import('@/modules/administration/experience-studio').then(m => m.ExperienceStudio), { ssr: false });
+const UserLogs = dynamic(() => import('@/modules/administration/user-logs').then(m => m.UserLogs), { ssr: false });
 
 const SmartQuotingAssistant = dynamic(() => import('@/modules/strategic/smart-quoting-assistant').then(m => m.SmartQuotingAssistant), { ssr: false });
 const LoanProjectHub = dynamic(() => import('@/modules/strategic/loan-project-hub').then(m => m.LoanProjectHub), { ssr: false });
@@ -134,6 +135,7 @@ const VIEW_CONFIG: Record<ViewType | string, ViewMetadata> = {
   'my-portal': { title: 'Employee Portal', category: 'Resource Hub' },
   hr: { title: 'Employee Management', category: 'Resource Hub' },
   users: { title: 'User Directory', category: 'Administration' },
+  'user-logs': { title: 'Institutional Audit', category: 'Administration' },
   'experience-studio': { title: 'Experience Studio', category: 'Administration' },
   'print-templates': { title: 'Document Designer', category: 'Administration' },
   settings: { title: 'System Settings', category: 'Administration' },
@@ -163,9 +165,6 @@ function IndustrialERPInternal() {
 
   useEffect(() => {
     setMounted(true);
-    // On mount, check if there's an existing token in storage, but we force refresh to login page
-    // by not automatically setting localUserToken here if we want strictly show login page on refresh.
-    // However, the user asked to revert breaking changes and restore working handler.
     const stored = localStorage.getItem('jayasimha_user');
     if (stored) setLocalUserToken(stored);
   }, []);
@@ -185,7 +184,7 @@ function IndustrialERPInternal() {
       const match = usersData.find(u => u.id === localUserToken || u.username === localUserToken || u.email === localUserToken);
       if (match && match.status !== 'suspended') return match;
       if (localUserToken === 'admin-master-node') {
-        return usersData.find(u => u.role === 'Master Admin') || null;
+        return usersData.find(u => u.role === 'Master Admin' || u.role === 'Super Master Admin') || null;
       }
     }
     return null;
@@ -199,6 +198,15 @@ function IndustrialERPInternal() {
     const INACTIVITY_LIMIT = 180000; // 3 minutes
 
     const handleInactivityLogout = () => {
+      logUserActivity(db, {
+        userName: currentUserData.name,
+        userRole: currentUserData.role,
+        module: 'Core System',
+        action: 'AUTO_LOGOUT',
+        details: 'Session terminated due to 3-minute inactivity mandate.',
+        severity: 'INFO'
+      });
+
       if (auth) auth.signOut();
       localStorage.removeItem('jayasimha_user');
       setLocalUserToken(null);
@@ -222,15 +230,14 @@ function IndustrialERPInternal() {
       if (timeoutId) clearTimeout(timeoutId);
       interactionEvents.forEach(event => window.removeEventListener(event, resetInactivityTimer));
     };
-  }, [auth, currentUserData, toast]);
+  }, [auth, currentUserData, toast, db]);
 
   useEffect(() => {
-    document.body.style.pointerEvents = 'auto';
-    document.body.style.overflow = 'auto';
+    erpRecoveryProtocol();
   }, [currentView]);
 
   useEffect(() => {
-    const masterAdmin = usersData?.find(u => u.role === 'Master Admin' || u.id === 'admin-master-node');
+    const masterAdmin = usersData?.find(u => u.role === 'Master Admin' || u.role === 'Super Master Admin' || u.id === 'admin-master-node');
     if (masterAdmin?.uiSettings) {
       setUISettings(prev => ({ ...prev, ...masterAdmin.uiSettings }));
     }
@@ -268,19 +275,18 @@ function IndustrialERPInternal() {
   const { data: jobWorks } = useCollection<JobWork>(jobWorksQuery);
 
   const addAuditEntry = useCallback((action: string, details: string) => {
-    const entryId = `AUDIT-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-    const entry: AuditLog = {
-      id: entryId,
-      timestamp: new Date().toISOString(),
-      user: currentUserData?.name || user?.email || 'System',
+    logUserActivity(db, {
+      userName: currentUserData?.name || user?.email || 'System',
+      userRole: currentUserData?.role || 'User',
+      module: VIEW_CONFIG[currentView]?.category || 'General',
       action,
-      details
-    };
-    setDocumentNonBlocking(doc(db, 'audit_logs', entryId), entry, { merge: true });
-  }, [db, currentUserData, user]);
+      details,
+      severity: 'INFO'
+    });
+  }, [db, currentUserData, user, currentView]);
 
   const isSuperAdmin = useMemo(() => {
-    return currentUserData?.role === 'Super Master Admin' || currentUserData?.role === 'Master Admin';
+    return currentUserData?.role === 'Super Master Admin' || currentUserData?.id === 'admin-master-node';
   }, [currentUserData]);
 
   const isMasterAdmin = useMemo(() => {
@@ -309,10 +315,19 @@ function IndustrialERPInternal() {
   }, [effectivePermissions, currentView, isMasterAdmin, isSuperAdmin, currentUserData]);
 
   const handleLogout = useCallback(() => {
+    logUserActivity(db, {
+      userName: currentUserData?.name,
+      userRole: currentUserData?.role,
+      module: 'Core System',
+      action: 'LOGOUT',
+      details: 'User initiated session termination.',
+      severity: 'INFO'
+    });
+
     if (auth) auth.signOut();
     localStorage.removeItem('jayasimha_user');
     setLocalUserToken(null);
-  }, [auth]);
+  }, [auth, db, currentUserData]);
 
   const handleSaveCustomer = useCallback((c: Customer) => {
     if (!isOnline) return;
@@ -407,6 +422,16 @@ function IndustrialERPInternal() {
             localStorage.setItem('jayasimha_user', idToken); 
             setLocalUserToken(idToken);
             if (auth) initiateAnonymousSignIn(auth); 
+            
+            // Log Login event
+            logUserActivity(db, {
+              userName: 'System Identity',
+              userRole: 'Personnel',
+              module: 'Core System',
+              action: 'LOGIN',
+              details: 'Successful gateway entry authenticated.',
+              severity: 'INFO'
+            });
           }} 
           users={usersData || []} 
           brandLogo={uiSettings.brandLogo} 
@@ -446,7 +471,7 @@ function IndustrialERPInternal() {
             <div className="flex flex-col">
                <div className="flex items-center gap-2 text-[8px] md:text-[9px] font-black text-slate-400 uppercase tracking-[0.3em]">
                   <span className="hidden sm:inline">{currentViewMetadata.category}</span>
-                  <ChevronRight className="h-2 w-2 hidden sm:inline" />
+                  {currentViewMetadata.category && <ChevronRight className="h-2 w-2 hidden sm:inline" />}
                   <span className="text-blue-600 truncate">{currentViewMetadata.title}</span>
                </div>
                <h2 className="text-lg md:text-xl font-display font-bold text-slate-900 dark:text-white uppercase tracking-tight leading-none">{currentViewMetadata.title}</h2>
@@ -458,7 +483,7 @@ function IndustrialERPInternal() {
                 <p className="text-[11px] font-bold text-slate-900 dark:text-white leading-none">{currentUserData.name}</p>
                 <p className="text-[9px] text-slate-400 font-bold uppercase mt-1">{currentUserData.role}</p>
              </div>
-             <DropdownMenu>
+             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                    <Avatar className="h-8 w-8 md:h-9 md:w-9 border border-slate-200 dark:border-border cursor-pointer hover:ring-4 ring-blue-50 transition-all rounded-none">
                       <AvatarImage src={currentUserData.image} className="rounded-none" />
@@ -509,6 +534,7 @@ function IndustrialERPInternal() {
                 {currentView === 'my-portal' && <PersonnelPortal currentUser={currentUserData} assignments={assignments || []} leaves={leaves || []} slips={slips || []} holidays={[]} users={usersData || []} onNavigateToLogs={() => handleViewChange('work-log')} />}
                 {currentView === 'hr' && <HRManagement users={usersData || []} trainings={[]} assignments={assignments || []} onSaveUser={handleSaveUser} onSaveTraining={(t)=>setDocumentNonBlocking(doc(db, 'trainings', t.id), t, { merge: true })} onDeleteTraining={(id)=>deleteDocumentNonBlocking(doc(db, 'trainings', id))} onSaveAssignment={(a)=>setDocumentNonBlocking(doc(db, 'training_assignments', a.id), a, { merge: true })} onDeleteAssignment={(id)=>deleteDocumentNonBlocking(doc(db, 'training_assignments', id))} currentUser={currentUserData.id} />}
                 {currentView === 'users' && <UserManagement users={usersData || []} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} onNavigateToDetail={(id)=>{setSelectedDetailUserId(id); handleViewChange('user-detail');}} />}
+                {currentView === 'user-logs' && <UserLogs />}
                 {currentView === 'user-detail' && <UserDetailView userId={selectedDetailUserId} users={usersData || []} onBack={() => handleViewChange('users')} onSaveUser={handleSaveUser} onVerifyPortal={(n)=>{ handleViewChange('my-portal'); }} />}
                 {currentView === 'experience-studio' && <ExperienceStudio currentUser={currentUser} />}
                 {currentView === 'settings' && <ProfileSettings currentUser={currentUserData.id} users={usersData || []} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} uiSettings={uiSettings} onUpdateUISettings={setUISettings} currentUserData={currentUserData} onNavigateToDetail={(id)=>{setSelectedDetailUserId(id); handleViewChange('user-detail');}} auditLogs={auditLogs || []} records={billing || []} />}

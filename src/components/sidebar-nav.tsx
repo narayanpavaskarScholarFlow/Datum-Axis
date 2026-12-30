@@ -85,7 +85,7 @@ export function SidebarNav({
   }, []);
 
   const menuSections = useMemo(() => {
-    const isMasterAdmin = userRole === 'Master Admin' || userRole?.toLowerCase() === 'master admin';
+    const isMasterAdmin = userRole === 'Master Admin' || userRole?.toLowerCase() === 'master admin' || userRole === 'Super Master Admin';
 
     const sections = [
       {
@@ -147,6 +147,7 @@ export function SidebarNav({
         items: [
           { id: 'experience-studio', icon: MousePointer2, label: 'Experience Studio' },
           { id: 'users', icon: Users, label: 'User Ledger' },
+          { id: 'user-logs', icon: History, label: 'User Logs', masterOnly: true },
           { id: 'print-templates', icon: Printer, label: 'Designer' },
           { id: 'settings', icon: Settings, label: 'Configuration' },
         ]
@@ -166,6 +167,7 @@ export function SidebarNav({
       .map(section => ({
         ...section,
         items: section.items.filter(item => {
+          if (item.masterOnly && !isMasterAdmin) return false;
           if (isMobile && item.mobileHidden) return false;
           if (isMasterAdmin) return true;
           const level = permissions[item.id];

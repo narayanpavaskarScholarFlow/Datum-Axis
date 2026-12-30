@@ -1,10 +1,9 @@
-
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel } from '@/lib/types';
+import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel, AuditLog } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -34,7 +33,9 @@ import {
   X,
   ShieldAlert,
   UserCheck,
-  RotateCcw
+  RotateCcw,
+  CheckCircle2,
+  FileDown
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -56,9 +57,11 @@ import {
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { useFirestore, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase';
+import { doc, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
+import { OrderDetails } from '@/modules/production/order-details';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 interface ShopFloorOrdersProps {
   orders: Order[];
@@ -89,27 +92,28 @@ export function ShopFloorOrders({
   jobWorks = [],
   permissions
 }: ShopFloorOrdersProps) {
-  const db = useFirestore();
+  const { firestore: db, auth, user: authUser } = useFirebase();
   const { toast } = useToast();
   const isMobile = useIsMobile();
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [breakupOrderId, setBreakupOrderId] = useState<string | null>(null);
   
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
-  const [readOnlyMatrixOrderId, setReadOnlyMatrixOrderId] = useState<string | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState(1);
   const [passwordAttempt, setPasswordAttempt] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<Order | null>(null);
-  const [printOrderId, setPrintOrderId] = useState<string | null>(null);
+  const [rejectionModalOpen, setRejectionModalOpen] = useState(false);
+  const [rejectionTargetId, setRejectionTargetId] = useState<string | null>(null);
+  const [rejectionNote, setRejectionNote] = useState('');
 
-  const canInitialize = useMemo(() => permissions['orders-initialize'] === 'full' || permissions['orders-initialize'] === 'edit', [permissions]);
+  const currentUserNode = users.find(u => u.id === (authUser?.uid));
+  const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
+  const canInitialize = permissions['orders-initialize'] === 'full' || permissions['orders-initialize'] === 'edit';
   const isLedgerReadOnly = permissions['orders-ledger'] === 'read';
 
-  useEffect(() => {
-    setSearchTerm(initialSearch);
-  }, [initialSearch]);
+  useEffect(() => { setSearchTerm(initialSearch); }, [initialSearch]);
 
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
@@ -122,479 +126,226 @@ export function ShopFloorOrders({
     });
   }, [orders, searchTerm]);
 
-  // DYNAMIC EXPENSE MAPPING
+  // LIVE EXPENSE PULL FROM ACCOUNT PAYABLE (Read-Only)
   const orderExpensesMap = useMemo(() => {
     const map: Record<string, number> = {};
     billing.forEach(r => {
-      // Aggregate purchase invoices and inward material costs linked to Work Orders
-      if (r.orderId && (r.type === 'inward' || r.type === 'purchase_invoice')) {
+      if (r.orderId && (r.type === 'purchase_invoice' || r.type === 'outward_payment')) {
         map[r.orderId] = (map[r.orderId] || 0) + (r.amount || 0);
       }
     });
     return map;
   }, [billing]);
 
-  const selectedOrderForBreakup = useMemo(() => {
-    return orders.find(o => o.id === breakupOrderId);
-  }, [orders, breakupOrderId]);
+  const handleApproveOrder = async (orderId: string) => {
+    if (!isMasterAdmin) return;
+    try {
+      await updateDocumentNonBlocking(doc(db, 'orders', orderId), {
+        status: 'Planning',
+        approvalStatus: 'APPROVED',
+        approvedBy: currentUserNode?.name,
+        approvedAt: new Date().toISOString()
+      });
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Production Hub',
+        action: 'APPROVE',
+        recordId: orderId,
+        details: 'Direct Work Order approved for production.',
+        severity: 'INFO'
+      });
+      toast({ title: "Order Authorized", description: `Work Order #${orderId} is now active.` });
+    } finally { erpRecoveryProtocol(); }
+  };
 
-  const expenseBreakup = useMemo(() => {
-    if (!breakupOrderId) return { external: [], internal: [], totalExternal: 0, totalInternal: 0 };
-    const external = billing.filter(r => (r.type === 'inward' || r.type === 'purchase_invoice') && r.orderId === breakupOrderId);
-    const internalLogs = logs.filter(l => l.workOrderId === breakupOrderId);
-    const internal = internalLogs.map(log => {
-      const machine = machines.find(m => m.id === log.resourceId);
-      const hours = parseFloat(log.duration.replace('h', '')) || 0;
-      const rate = machine?.costPerHour || 0;
-      return { id: log.id, resourceName: log.resourceName, operator: log.operator, hours, rate, cost: hours * rate, date: log.date };
-    });
-    const totalExternal = external.reduce((acc, r) => acc + (r.amount || 0), 0);
-    const totalInternal = internal.reduce((acc, l) => acc + l.cost, 0);
-    return { external, internal, totalExternal, totalInternal };
-  }, [breakupOrderId, billing, logs, machines]);
+  const handleRejectOrder = async () => {
+    if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
+    try {
+      await updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
+        status: 'Draft',
+        approvalStatus: 'REJECTED',
+        rejectionNote: rejectionNote,
+        rejectedBy: currentUserNode?.name,
+        rejectedAt: new Date().toISOString()
+      });
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Production Hub',
+        action: 'REJECT',
+        recordId: rejectionTargetId,
+        details: `Work Order rejected: ${rejectionNote}`,
+        severity: 'WARNING'
+      });
+      toast({ variant: "destructive", title: "Order Rejected", description: "Node state set to REJECTED." });
+      setRejectionModalOpen(false); setRejectionNote(''); setRejectionTargetId(null);
+    } finally { erpRecoveryProtocol(); }
+  };
 
-  const getStatusStyles = (status: Order['status']) => {
+  const handleFinalDelete = async () => {
+    if (!recordToDelete) return;
+    try {
+      if (recordToDelete.progress && recordToDelete.progress > 0) {
+        toast({ variant: "destructive", title: "Protocol Blocked", description: "Active production yield detected." });
+        return;
+      }
+      await deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Production Hub',
+        action: 'DELETE',
+        recordId: recordToDelete.id,
+        details: 'Work Order thread destroyed.',
+        severity: 'ALERT'
+      });
+      toast({ title: "Node Purged" });
+    } finally { setIsDeleteDialogOpen(false); setRecordToDelete(null); erpRecoveryProtocol(); }
+  };
+
+  const getStatusStyles = (status: Order['status'], approvalStatus?: string) => {
+    if (approvalStatus === 'PENDING') return "bg-amber-50 text-amber-600 border-amber-200 animate-pulse";
+    if (approvalStatus === 'REJECTED') return "bg-red-50 text-red-600 border-red-200";
     switch (status) {
       case 'Draft': return "bg-slate-100 text-slate-500 border-slate-200";
       case 'Planning': return "bg-blue-50 text-blue-600 border-blue-100";
-      case 'Production': return "bg-amber-50 text-amber-700 border-amber-100 animate-pulse";
+      case 'Production': return "bg-orange-50 text-orange-700 border-orange-100";
       case 'Inspection': return "bg-purple-50 text-purple-700 border-purple-100";
       case 'Dispatch': return "bg-emerald-50 text-emerald-700 border-emerald-100";
       case 'Completed': return "bg-[#001F3D] text-white border-[#001F3D]";
-      case 'REWORK': return "bg-rose-50 text-rose-700 border-rose-200 animate-pulse";
       default: return "bg-slate-50 text-slate-400 border-slate-100";
     }
   };
 
-  const handleOpenDelete = (order: Order) => {
-    setRecordToDelete(order);
-    setDeleteStep(1);
-    setIsDeleteDialogOpen(true);
-  };
-
-  const handleVerifyPassword = () => {
-    if (passwordAttempt === 'admin123') {
-      setDeleteStep(3);
-    } else {
-      toast({
-        variant: "destructive",
-        title: "Auth Fail",
-        description: "Incorrect Security Key"
-      });
-    }
-  };
-
-  const handleFinalDelete = () => {
-    if (!recordToDelete) return;
-
-    if (recordToDelete.progress && recordToDelete.progress > 0) {
-      toast({
-        variant: "destructive",
-        title: "Protocol Blocked",
-        description: "Active production yield detected (>0%). This thread is locked to preserve industrial audit history."
-      });
-      setIsDeleteDialogOpen(false);
-      return;
-    }
-
-    deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
-
-    const linkedJW = (jobWorks || []).find(jw => jw.orderId === recordToDelete.id || jw.quotationNumber === recordToDelete.quotationId);
-    if (linkedJW) {
-      updateDocumentNonBlocking(doc(db, 'job_work', linkedJW.id), {
-        orderId: null,
-        status: 'Pending',
-        updatedAt: new Date().toISOString()
-      });
-    }
-
-    toast({ title: "Node Purged", description: `Work Order #${recordToDelete.id} destroyed. Source Quotation unlocked.` });
-    setIsDeleteDialogOpen(false);
-    setRecordToDelete(null);
-  };
-
-  const handleReopenAsRework = (order: Order) => {
-    updateDocumentNonBlocking(doc(db, 'orders', order.id), {
-      status: 'REWORK',
-      isInvoiced: false,
-      reworkAllowed: true,
-      updatedAt: new Date().toISOString()
-    });
-    toast({
-      title: "Protocol Reopened",
-      description: `Order #${order.id} transitioned to REWORK. Re-invoicing enabled.`,
-    });
-  };
-
-  const handleEditClick = (id: string) => {
-    setTimeout(() => {
-      onNavigateToOrderDetails?.(id);
-    }, 100);
-  };
-
-  const handleViewClick = (id: string) => {
-    setTimeout(() => {
-      setViewOrderId(id);
-    }, 100);
-  };
-
-  const handlePrintClick = (id: string) => {
-    setTimeout(() => {
-      setPrintOrderId(id);
-    }, 100);
-  };
-
-  const handleDeleteClick = (order: Order) => {
-    setTimeout(() => {
-      handleOpenDelete(order);
-    }, 100);
-  };
-
-  const OrderCard = ({ order }: { order: Order }) => (
-    <Card className="p-6 bg-white border-slate-200 rounded-3xl shadow-sm space-y-6">
-      <div className="flex justify-between items-start">
-        <div className="flex flex-col">
-          <span className="text-lg font-display font-black text-primary">#{order.id}</span>
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{order.typeOfWork || 'GENERAL'}</span>
-        </div>
-        <Badge className={cn("px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest border", getStatusStyles(order.status))}>
-          {order.status}
-        </Badge>
-      </div>
-      
-      <div className="space-y-1">
-        <p className="text-[11px] font-bold text-slate-900 uppercase tracking-tight">{order.customerCode || order.customer}</p>
-        <div className="flex items-center gap-2 text-[9px] text-slate-400 font-bold uppercase">
-          <User className="h-3 w-3" /> {order.owner || 'UNSET'}
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex justify-between text-[9px] font-bold uppercase tracking-widest text-slate-400">
-          <span>Production Yield</span>
-          <span>{order.progress || 0}%</span>
-        </div>
-        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-          <Progress value={order.progress || 0} className="h-full rounded-full transition-all duration-1000" />
-        </div>
-      </div>
-
-      <div className="flex justify-between items-center pt-2">
-        <div className="flex flex-col">
-          <span className="text-[8px] font-bold text-slate-400 uppercase">Expense</span>
-          <span className="text-[10px] font-display font-bold text-slate-900">
-             ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </span>
-        </div>
-        <div className="flex gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-10 w-10 bg-slate-50 rounded-xl">
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100">
-              <DropdownMenuItem onSelect={() => handleViewClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-3.5 w-3.5" /> View Work Order</DropdownMenuItem>
-              {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleEditClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-3.5 w-3.5" /> Edit Work Order</DropdownMenuItem>}
-              <DropdownMenuItem onSelect={() => handlePrintClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Printer className="h-3.5 w-3.5" /> Print Work Order</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {(order.isInvoiced || order.status === 'Completed') && !isLedgerReadOnly && (
-                <DropdownMenuItem onSelect={() => handleReopenAsRework(order)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-rose-600"><RotateCcw className="h-3.5 w-3.5" /> Reopen as Rework</DropdownMenuItem>
-              )}
-              {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleDeleteClick(order)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /> Delete Work Order</DropdownMenuItem>}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-    </Card>
-  );
-
   return (
-    <div className="flex flex-col gap-6 md:gap-10 animate-in fade-in duration-1000">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 px-2 no-print">
-        <div className="relative flex-1 w-full sm:w-80 group">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-primary transition-colors" />
-          <Input 
-            placeholder="Search active orders..." 
-            className="pl-12 h-12 rounded-2xl bg-white border-none shadow-xl shadow-blue-900/5 text-xs font-bold uppercase tracking-widest focus-visible:ring-2 focus-visible:ring-primary/20"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+    <div className="flex flex-col gap-10 animate-in fade-in duration-1000">
+      <div className="flex flex-col sm:flex-row justify-between items-center gap-6 px-2 no-print">
+        <div className="relative flex-1 w-full md:w-96 group">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
+          <Input placeholder="Search Master Ledger..." className="pl-12 h-12 bg-white border-none shadow-xl rounded-2xl text-xs font-bold uppercase" value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} autoComplete="off" />
         </div>
-        
-        {canInitialize && (
-          <Button 
-            className="w-full sm:w-auto h-12 px-8 gap-3 bg-[#001F3D] hover:bg-black text-white font-bold uppercase text-[10px] tracking-widest shadow-xl shadow-primary/20 rounded-2xl transition-all"
-            onClick={() => onNavigateToOrderDetails?.(null)}
-          >
-            <Plus className="h-4 w-4" />
-            Initialize Order
-          </Button>
-        )}
+        {canInitialize && <Button className="bg-[#001F3D] text-white h-12 px-8 rounded-2xl font-bold uppercase text-[10px] shadow-xl flex gap-3" onClick={() => onNavigateToOrderDetails?.(null)}><Plus className="h-4 w-4" /> Initialize Order</Button>}
       </div>
 
-      {isMobile ? (
-        <div className="grid grid-cols-1 gap-6 px-2 no-print">
-          {filteredOrders.length > 0 ? filteredOrders.map(order => (
-            <OrderCard key={order.id} order={order} />
-          )) : (
-            <div className="py-20 text-center opacity-30">
-               <Archive className="h-16 w-16 mx-auto mb-4" />
-               <p className="text-xs font-bold uppercase tracking-widest">No Active Threads</p>
-            </div>
-          )}
+      <Card className="overflow-hidden border-none shadow-2xl rounded-[2rem] bg-white no-print">
+        <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
+          <div className="flex items-center gap-3"><Filter className="h-4 w-4 text-primary" /><span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Operational Ledger</span></div>
+          <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">{filteredOrders.length} Threads</Badge>
         </div>
-      ) : (
-        <Card className="overflow-hidden border-none shadow-2xl rounded-[2rem] bg-white no-print">
-          <div className="bg-slate-50/50 p-8 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-[#001F3D] rounded-lg text-white shadow-lg"><Filter className="h-4 w-4" /></div>
-              <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-[0.2em]">Master Ledger</span>
-            </div>
-            <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase tracking-widest">
-              {filteredOrders.length} Execution Threads
-            </Badge>
-          </div>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader className="bg-white">
-                <TableRow className="hover:bg-transparent border-b border-slate-100">
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400">Start Date</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400">End Date</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-32">Expense</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400">Project Owner</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400">Type of Work</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-slate-400 min-w-[160px]">Velocity</TableHead>
-                  <TableHead className="font-bold text-[10px] uppercase text-center w-32">Status</TableHead>
-                  <TableHead className="text-right px-10 w-20">Actions</TableHead>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader className="bg-white border-b border-slate-100">
+              <TableRow>
+                <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-slate-400">Timeline</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-32">Expense</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer Identity</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-slate-400">Owner</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-40">Status</TableHead>
+                <TableHead className="text-right px-10 w-20"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredOrders.map((order) => (
+                <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group">
+                  <TableCell className="px-10 font-display font-bold text-sm text-primary">#{order.id}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col"><span className="text-[9px] font-bold text-slate-400 uppercase">{order.startDate}</span><span className="text-[10px] font-bold text-slate-900 uppercase">{order.endDate}</span></div>
+                  </TableCell>
+                  <TableCell className="text-center font-display font-bold text-xs">
+                    ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  </TableCell>
+                  <TableCell className="text-sm font-bold text-[#001F3D] uppercase">{order.customerCode || order.customer}</TableCell>
+                  <TableCell className="text-[10px] font-bold text-slate-700 uppercase">{order.owner}</TableCell>
+                  <TableCell className="text-center">
+                    <Badge className={cn("px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest border", getStatusStyles(order.status, (order as any).approvalStatus))}>
+                      {(order as any).approvalStatus === 'PENDING' ? 'PENDING APPROVAL' : order.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right pr-10">
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-56 p-1 border-slate-100 shadow-2xl rounded-none">
+                        <DropdownMenuItem onSelect={() => setViewOrderId(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-4 w-4" /> View Details</DropdownMenuItem>
+                        {(order as any).approvalStatus === 'PENDING' && isMasterAdmin && (
+                          <>
+                            <DropdownMenuItem onSelect={() => handleApproveOrder(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-emerald-600"><CheckCircle2 className="h-4 w-4" /> Approve Order</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => { setRejectionTargetId(order.id); setRejectionModalOpen(true); }} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-red-600"><XCircle className="h-4 w-4" /> Reject Order</DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
+                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => onNavigateToOrderDetails?.(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-4 w-4" /> Edit Node</DropdownMenuItem>}
+                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleOpenDelete(order)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> Delete Node</DropdownMenuItem>}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredOrders.map((order) => (
-                  <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group transition-colors">
-                    <TableCell className="px-10 font-display font-bold text-sm text-primary">{order.id}</TableCell>
-                    <TableCell className="text-[9px] font-code font-bold text-slate-500 uppercase">{order.startDate}</TableCell>
-                    <TableCell className="text-[9px] font-code font-bold text-primary uppercase">{order.endDate}</TableCell>
-                    <TableCell className="text-center">
-                      <button 
-                        onClick={() => setBreakupOrderId(order.id)} 
-                        className="text-xs font-display font-bold text-[#001F3D] hover:scale-110 transition-transform group/expense flex flex-col items-center justify-center gap-1"
-                      >
-                        <span className="text-[7px] font-black text-slate-300 opacity-0 group-hover/expense:opacity-100 transition-opacity uppercase tracking-tighter">View Audit</span>
-                        ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </button>
-                    </TableCell>
-                    <TableCell className="text-sm font-bold text-[#001F3D] uppercase tracking-tight">{order.customerCode || order.customer}</TableCell>
-                    <TableCell className="text-[10px] font-bold text-slate-700 uppercase">{order.projectOwner || 'Not Assigned'}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="text-[8px] font-bold uppercase px-3 py-1 bg-white border-slate-200 text-slate-500 whitespace-nowrap">
-                        {order.typeOfWork || 'GENERAL'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col gap-3">
-                        <div className="flex justify-between items-end">
-                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Yield: {order.progress || 0}%</span>
-                        </div>
-                        <div className="h-1 bg-slate-100 rounded-full overflow-hidden shadow-inner">
-                          <Progress value={order.progress || 0} className="h-full rounded-full transition-all duration-1000" />
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                       <Badge className={cn("inline-flex px-4 py-1.5 rounded-full text-[9px] font-bold justify-center uppercase tracking-widest border shadow-lg transition-all", getStatusStyles(order.status))}>
-                         {order.status}
-                       </Badge>
-                    </TableCell>
-                    <TableCell className="text-right pr-10">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-200 hover:text-primary rounded-xl transition-all">
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100">
-                          <DropdownMenuItem onSelect={() => handleViewClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-3.5 w-3.5" /> View Work Order</DropdownMenuItem>
-                          {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleEditClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-3.5 w-3.5" /> Edit Work Order</DropdownMenuItem>}
-                          <DropdownMenuItem onSelect={() => handlePrintClick(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Printer className="h-3.5 w-3.5" /> Print Work Order</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          {(order.isInvoiced || order.status === 'Completed') && !isLedgerReadOnly && (
-                            <DropdownMenuItem onSelect={() => handleReopenAsRework(order)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-rose-600"><RotateCcw className="h-3.5 w-3.5" /> Reopen as Rework</DropdownMenuItem>
-                          )}
-                          {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleDeleteClick(order)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /> Delete Work Order</DropdownMenuItem>}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </Card>
-      )}
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </Card>
 
-      {/* VIEW DIALOG */}
       <Dialog open={!!viewOrderId} onOpenChange={(open) => !open && setViewOrderId(null)}>
-        <DialogContent className="max-w-[95vw] w-[1400px] h-[95vh] bg-white border-none shadow-2xl rounded-none p-0 overflow-hidden flex flex-col">
-           <DialogHeader className="sr-only">
-             <DialogTitle>View Work Order</DialogTitle>
-             <DialogDescription>Read-only view of Work Order identification and commercial metadata.</DialogDescription>
-           </DialogHeader>
+        <DialogContent className="max-w-6xl h-[90vh] bg-white p-0 rounded-none overflow-hidden flex flex-col border-none shadow-2xl">
+           <DialogHeader className="sr-only"><DialogTitle>Order Identity Hub</DialogTitle></DialogHeader>
            <div className="flex-1 overflow-y-auto">
               {viewOrderId && (
                 <OrderDetails 
-                  readOnly 
-                  orderId={viewOrderId} 
-                  orders={orders} 
-                  customers={customers || []} 
-                  staff={users} 
-                  billing={billing} 
-                  uiSettings={uiSettings!} 
-                  onBack={() => setViewOrderId(null)} 
-                  onSave={() => {}} 
+                  readOnly orderId={viewOrderId} orders={orders} 
+                  customers={customers} staff={users} billing={billing} 
+                  uiSettings={uiSettings!} onBack={() => setViewOrderId(null)} onSave={() => {}} 
                 />
               )}
            </div>
         </DialogContent>
       </Dialog>
 
-      {/* SECURE DELETE DIALOG */}
-      <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => {
-        setIsDeleteDialogOpen(open);
-        if (!open) {
-          setRecordToDelete(null);
-          setDeleteStep(1);
-          setPasswordAttempt('');
-          setShowDeletePassword(false);
-        }
-      }}>
-        <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl animate-in zoom-in-95">
-           <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 rounded-none shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
-              {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
-              <div><DialogTitle className="text-3xl font-display font-black uppercase tracking-tight">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle><DialogDescription className="text-white/40 font-bold uppercase text-[9px] tracking-widest mt-1">Institutional Data Protection Protocol</DialogDescription></div>
-           </DialogHeader>
-           <div className="p-10 space-y-10">
-              {deleteStep === 1 && (
-                <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                   <div className="p-8 bg-slate-50 border border-slate-100 rounded-none space-y-4">
-                      <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Work Order ID</p>
-                      <div className="space-y-2">
-                        <h4 className="text-xl font-black text-[#001F3D] uppercase tracking-tight">#{recordToDelete?.id}</h4>
-                        <p className="text-sm font-bold text-slate-600 uppercase">{recordToDelete?.customer}</p>
-                      </div>
-                   </div>
-                   <p className="text-sm font-medium text-slate-600 leading-relaxed">You are attempting to delete an active manufacturing thread. Please verify your identity before continuing.</p>
-                   <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button>
-                      <Button className="flex-1 bg-[#001F3D] text-white rounded-none h-14 font-black uppercase text-[10px] shadow-xl" onClick={() => setDeleteStep(2)}>Execute Verification</Button>
-                   </div>
-                </div>
-              )}
-              {deleteStep === 2 && (
-                <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
-                   <div className="space-y-3">
-                      <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">Identity Security Key (Password)</Label>
-                      <div className="relative">
-                        <Input 
-                          type={showDeletePassword ? "text" : "password"} 
-                          className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em]" 
-                          placeholder="••••••••" 
-                          value={passwordAttempt} 
-                          onChange={(e) => setPasswordAttempt(e.target.value)} 
-                        />
-                        <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 hover:text-[#001F3D]">
-                          {showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                   </div>
-                   <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 font-black uppercase text-[10px]" onClick={() => setDeleteStep(1)}>Protocol Back</Button>
-                      <Button className="flex-1 bg-blue-600 text-white h-14 font-black uppercase text-[10px] shadow-xl" onClick={handleVerifyPassword}>Authenticate Node</Button>
-                   </div>
-                </div>
-              )}
-              {deleteStep === 3 && (
-                <div className="space-y-10 text-center animate-in zoom-in-95 duration-500">
-                   <p className="text-lg font-bold text-slate-900 uppercase tracking-tight leading-snug">Confirm permanent destruction of this Work Order thread?</p>
-                   <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsDeleteDialogOpen(false)}>Cancel Deletion</Button>
-                      <Button className="flex-1 bg-red-600 text-white h-14 font-black uppercase text-[10px] shadow-2xl shadow-red-600/30" onClick={handleFinalDelete}>Destroy Thread</Button>
-                   </div>
-                </div>
-              )}
-           </div>
+      <Dialog open={rejectionModalOpen} onOpenChange={setRejectionModalOpen}>
+        <DialogContent className="max-w-md bg-white p-10 rounded-none shadow-2xl border-none">
+          <DialogHeader className="mb-6"><DialogTitle className="text-2xl font-display font-black text-red-600 uppercase">Rejection Protocol</DialogTitle></DialogHeader>
+          <div className="space-y-6">
+            <Label className="text-[10px] font-bold uppercase text-slate-400">Mandatory Technical Reason</Label>
+            <Textarea placeholder="Explain the reason for rejection..." className="bg-slate-50 border-none rounded-none text-xs min-h-[120px]" value={rejectionNote} onChange={(e) => setRejectionNote(e.target.value)} />
+            <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button><Button disabled={!rejectionNote} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>Reject Node</Button></div>
+          </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!breakupOrderId} onOpenChange={(open) => !open && setBreakupOrderId(null)}>
-        <DialogContent className="max-w-2xl bg-white border-none shadow-2xl rounded-[2rem] p-0 overflow-hidden no-print">
-          <DialogHeader className="p-8 md:p-10 bg-slate-50/50 border-b border-slate-100 flex flex-row items-start justify-between">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-primary font-bold text-[10px] uppercase tracking-[0.2em] mb-2">
-                <DollarSign className="h-3.5 w-3.5" />
-                Financial Breakup Protocol
-              </div>
-              <DialogTitle className="text-2xl font-display font-bold text-[#001F3D] uppercase tracking-tight">
-                WO #{breakupOrderId}
-              </DialogTitle>
-              <DialogDescription className="sr-only">Detailed financial breakup of external procurement and resource yield for this work order.</DialogDescription>
-            </div>
-            <Badge className="bg-[#001F3D] text-white border-none px-4 py-1.5 rounded-full font-display text-lg">
-              ₹ {(orderExpensesMap[breakupOrderId || ''] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </Badge>
-          </DialogHeader>
-
-          <ScrollArea className="max-h-[500px]">
-            <div className="p-6 md:p-10 space-y-10">
-              <div className="space-y-6">
-                <div className="flex items-center justify-between border-l-4 border-primary pl-4">
-                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">External Procurement (Matrix)</h4>
-                  <span className="text-xs font-bold text-[#001F3D]">₹ {(expenseBreakup.totalExternal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+      <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
+           <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
+              {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
+              <DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY AUTH'}</DialogTitle>
+           </DialogHeader>
+           <div className="p-10 space-y-8">
+              {deleteStep === 1 && (
+                <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+                   <div className="p-6 bg-slate-50 border rounded-none space-y-2">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase">Work Order identity</p>
+                      <h4 className="text-xl font-black text-[#001F3D] uppercase">#{recordToDelete?.id}</h4>
+                   </div>
+                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button><Button className="flex-1 bg-[#001F3D] text-white h-12 uppercase font-bold" onClick={() => setDeleteStep(2)}>Verify</Button></div>
                 </div>
-                <div className="space-y-3">
-                  {expenseBreakup.external.map(record => (
-                    <div key={record.id} className="p-4 bg-slate-50/50 rounded-xl flex justify-between items-center border border-slate-100 hover:border-primary/20 transition-all group">
-                      <div className="flex flex-col">
-                        <span className="text-xs font-bold text-slate-700 uppercase">{record.customerName || 'Vendor Node'}</span>
-                        <span className="text-[9px] text-slate-400 font-code font-bold uppercase mt-1">{record.number} • {record.date}</span>
-                      </div>
-                      <span className="text-xs font-bold text-slate-900">₹ {record.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  ))}
-                  {expenseBreakup.external.length === 0 && (
-                    <p className="text-[9px] text-slate-300 font-bold uppercase italic text-center py-6">No external nodes detected.</p>
-                  )}
+              )}
+              {deleteStep === 2 && (
+                <div className="space-y-6 animate-in slide-in-from-right-4 duration-500">
+                   <Label className="text-[10px] font-bold uppercase text-slate-500">Security Key</Label>
+                   <div className="relative">
+                      <Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em]" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} autoComplete="new-password" />
+                      <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+                   </div>
+                   <Button className="w-full h-14 bg-slate-900 text-white rounded-none uppercase font-bold" onClick={handleVerifyPassword}>Authenticate Node</Button>
                 </div>
-              </div>
-
-              <div className="space-y-6">
-                <div className="flex items-center justify-between border-l-4 border-accent pl-4">
-                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Resource Matrix Yield</h4>
-                  <span className="text-xs font-bold text-[#001F3D]">₹ {(expenseBreakup.totalInternal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              )}
+              {deleteStep === 3 && (
+                <div className="text-center space-y-8 animate-in zoom-in-95 duration-500">
+                   <p className="text-lg font-bold text-slate-900 uppercase">Confirm permanent destruction?</p>
+                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button><Button className="flex-1 bg-red-600 text-white h-12 uppercase font-black" onClick={handleFinalDelete}>Destroy Thread</Button></div>
                 </div>
-                <div className="space-y-3">
-                  {expenseBreakup.internal.map(log => (
-                    <div key={log.id} className="p-4 bg-slate-50/50 rounded-xl flex justify-between items-center border border-slate-100">
-                      <div className="flex flex-col">
-                        <span className="text-xs font-bold text-slate-700 uppercase">{log.resourceName}</span>
-                        <span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{log.hours}h @ ₹{log.rate}/hr</span>
-                      </div>
-                      <span className="text-xs font-bold text-slate-900">₹ {log.cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  ))}
-                  {expenseBreakup.internal.length === 0 && (
-                    <p className="text-[9px] text-slate-300 font-bold uppercase italic text-center py-6">No resource logs detected.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          </ScrollArea>
-
-          <DialogFooter className="p-8 bg-slate-50/80 border-t border-slate-100">
-            <Button className="w-full sm:w-auto bg-[#001F3D] text-white rounded-xl h-12 px-10 font-bold uppercase text-[10px]" onClick={() => setBreakupOrderId(null)}>Close Matrix</Button>
-          </DialogFooter>
+              )}
+           </div>
         </DialogContent>
       </Dialog>
     </div>
