@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useCallback } from 'react';
@@ -48,7 +47,7 @@ import {
   Hash
 } from 'lucide-react';
 import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel } from '@/lib/types';
-import { cn, generateShortCode } from '@/lib/utils';
+import { cn, generateShortCode, erpRecoveryProtocol } from '@/lib/utils';
 import { 
   Dialog, 
   DialogContent, 
@@ -77,6 +76,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useFirestore, deleteDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase';
 import { doc } from 'firebase/firestore';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 interface CustomerOrdersProps {
   customers: Customer[];
@@ -113,31 +113,9 @@ export function CustomerOrders({
   const [passwordAttempt, setPasswordAttempt] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
 
-  const [newIdentity, setNewIdentity] = useState({
-    name: '',
-    shortCode: '',
-    gstNumber: '',
-    pan: '',
-    contactPerson: '',
-    contactNumber: '',
-    email: '',
-    address: '',
-    shippingAddress: '',
-    shippingSameAsBilling: true,
-    customerType: 'Corporate',
-    city: '',
-    state: '',
-    pincode: '',
-    creditDays: '30',
-    creditLimit: '0',
-    attachments: {
-      gstCert: '',
-      panCard: '',
-      tradeLicense: '',
-      nda: ''
-    }
-  });
+  const currentUserNode = useMemo(() => users.find(u => u.id === currentUser), [users, currentUser]);
 
   const customerIntelMap = useMemo(() => {
     const map: Record<string, any> = {};
@@ -176,12 +154,17 @@ export function CustomerOrders({
     });
   }, [searchTerm, customers, activeFilter]);
 
+  const [newIdentity, setNewIdentity] = useState({
+    name: '', shortCode: '', gstNumber: '', pan: '', contactPerson: '', contactNumber: '', email: '',
+    address: '', shippingAddress: '', shippingSameAsBilling: true, customerType: 'Corporate',
+    city: '', state: '', pincode: '', creditDays: '30', creditLimit: '0',
+    attachments: { gstCert: '', panCard: '', tradeLicense: '', nda: '' }
+  });
+
   const handleInputChange = (field: string, value: any) => {
     setNewIdentity(prev => {
       const updated = { ...prev, [field]: value };
-      if (field === 'name' && !prev.shortCode) {
-        updated.shortCode = generateShortCode(value);
-      }
+      if (field === 'name' && !prev.shortCode) updated.shortCode = generateShortCode(value);
       if (field === 'address' && updated.shippingSameAsBilling) updated.shippingAddress = value;
       if (field === 'shippingSameAsBilling' && value === true) updated.shippingAddress = updated.address;
       return updated;
@@ -191,69 +174,93 @@ export function CustomerOrders({
   const handleEditIdentity = (item: Customer) => {
     setSelectedCustomerId(null);
     setNewIdentity({
-      name: item.name,
-      shortCode: item.shortCode || generateShortCode(item.name),
-      gstNumber: item.gstNumber,
-      pan: item.pan || '',
-      contactPerson: item.contactPerson,
-      contactNumber: item.contactNumber,
-      email: item.email,
-      address: item.address,
-      shippingAddress: item.shippingAddress,
-      shippingSameAsBilling: item.shippingAddress === item.address,
-      customerType: item.type || 'Corporate',
-      city: item.city || '',
-      state: item.state || '',
-      pincode: item.pincode || '',
-      creditDays: item.creditDays || '30',
-      creditLimit: item.creditLimit || '0',
+      name: item.name, shortCode: item.shortCode || generateShortCode(item.name), gstNumber: item.gstNumber,
+      pan: item.pan || '', contactPerson: item.contactPerson, contactNumber: item.contactNumber, email: item.email,
+      address: item.address, shippingAddress: item.shippingAddress, shippingSameAsBilling: item.shippingAddress === item.address,
+      customerType: item.type || 'Corporate', city: item.city || '', state: item.state || '', pincode: item.pincode || '',
+      creditDays: item.creditDays || '30', creditLimit: item.creditLimit || '0',
       attachments: item.attachments || { gstCert: '', panCard: '', tradeLicense: '', nda: '' }
     });
     setEditingIdentityId(item.id);
-    setTimeout(() => setIsAddIdentityOpen(true), 10);
+    setTimeout(() => setIsAddIdentityOpen(true), 0);
   };
 
-  const handleSaveIdentity = () => {
+  const handleSaveIdentity = async () => {
     if (!newIdentity.name.trim() || !newIdentity.city.trim()) {
       toast({ variant: "destructive", title: "Validation Error", description: "Company Name and City are required." });
       return;
     }
     
-    const id = editingIdentityId || `CUST-${Math.floor(1000 + Math.random() * 9000)}`;
-    const baseData: Customer = {
-      ...newIdentity,
-      id, 
-      name: newIdentity.name, 
-      shortCode: newIdentity.shortCode.toUpperCase().substring(0, 3),
-      gstNumber: newIdentity.gstNumber.toUpperCase(), 
-      pan: (newIdentity.pan || '').toUpperCase(),
-      contactPerson: newIdentity.contactPerson, 
-      contactNumber: newIdentity.contactNumber, 
-      email: newIdentity.email,
-      address: newIdentity.address, 
-      shippingAddress: newIdentity.shippingSameAsBilling ? newIdentity.address : newIdentity.shippingAddress,
-      type: 'Corporate', 
-      location: newIdentity.city, 
-      totalOrders: 0, 
-      status: 'Active',
-      attachments: newIdentity.attachments
-    };
-    onSaveCustomer(baseData);
-    setIsAddIdentityOpen(false); 
-    setEditingIdentityId(null);
+    setIsProcessing(true);
+    try {
+      const id = editingIdentityId || `CUST-${Math.floor(1000 + Math.random() * 9000)}`;
+      const baseData: Customer = {
+        ...newIdentity,
+        id, 
+        name: newIdentity.name, 
+        shortCode: newIdentity.shortCode.toUpperCase().substring(0, 3),
+        gstNumber: newIdentity.gstNumber.toUpperCase(), 
+        pan: (newIdentity.pan || '').toUpperCase(),
+        contactPerson: newIdentity.contactPerson, 
+        contactNumber: newIdentity.contactNumber, 
+        email: newIdentity.email,
+        address: newIdentity.address, 
+        shippingAddress: newIdentity.shippingSameAsBilling ? newIdentity.address : newIdentity.shippingAddress,
+        type: 'Corporate', 
+        location: newIdentity.city, 
+        totalOrders: 0, 
+        status: 'Active',
+        attachments: newIdentity.attachments
+      };
+      
+      await onSaveCustomer(baseData);
+      
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'CRM Hub',
+        action: editingIdentityId ? 'UPDATE' : 'CREATE',
+        recordId: id,
+        details: `${editingIdentityId ? 'Updated' : 'Created'} customer node: ${baseData.name}`,
+        severity: 'INFO'
+      });
+
+      setIsAddIdentityOpen(false); 
+      setEditingIdentityId(null);
+    } finally {
+      setIsProcessing(false);
+      erpRecoveryProtocol();
+    }
   };
 
   const handleVerifyPassword = () => {
     const isMasterAdmin = currentUser?.toLowerCase() === 'master admin' || currentUser === 'admin-master-node';
-    let isMatch = isMasterAdmin ? passwordAttempt === 'admin123' : users.find(u => u.name === currentUser)?.password === passwordAttempt;
+    let isMatch = isMasterAdmin ? passwordAttempt.trim() === 'admin123' : users.find(u => u.name === currentUser)?.password === passwordAttempt.trim();
     if (isMatch) setDeleteStep(3);
     else toast({ variant: "destructive", title: "Authentication Failed", description: "Incorrect Password" });
   };
 
-  const handleFinalDelete = () => {
+  const handleFinalDelete = async () => {
     if (!customerToDelete) return;
-    deleteDocumentNonBlocking(doc(db, 'customers', customerToDelete.id));
-    setIsDeleteDialogOpen(false); setCustomerToDelete(null); setDeleteStep(1);
+    setIsProcessing(true);
+    try {
+      await deleteDocumentNonBlocking(doc(db, 'customers', customerToDelete.id));
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'CRM Hub',
+        action: 'DELETE',
+        recordId: customerToDelete.id,
+        details: `Purged customer node: ${customerToDelete.name}`,
+        severity: 'ALERT'
+      });
+      setIsDeleteDialogOpen(false); 
+      setCustomerToDelete(null); 
+      setDeleteStep(1);
+    } finally {
+      setIsProcessing(false);
+      erpRecoveryProtocol();
+    }
   };
 
   const handleOpenDelete = (record: Customer) => {
@@ -261,46 +268,18 @@ export function CustomerOrders({
     setDeleteStep(1);
     setPasswordAttempt('');
     setShowDeletePassword(false);
-    setTimeout(() => setIsDeleteDialogOpen(true), 10);
+    setTimeout(() => setIsDeleteDialogOpen(true), 0);
   };
 
   const resetWizard = () => {
     setEditingIdentityId(null);
     setNewIdentity({
-      name: '',
-      shortCode: '',
-      gstNumber: '',
-      pan: '',
-      contactPerson: '',
-      contactNumber: '',
-      email: '',
-      address: '',
-      shippingAddress: '',
-      shippingSameAsBilling: true,
-      customerType: 'Corporate',
-      city: '',
-      state: '',
-      pincode: '',
-      creditDays: '30',
-      creditLimit: '0',
-      attachments: {
-        gstCert: '',
-        panCard: '',
-        tradeLicense: '',
-        nda: ''
-      }
+      name: '', shortCode: '', gstNumber: '', pan: '', contactPerson: '', contactNumber: '', email: '',
+      address: '', shippingAddress: '', shippingSameAsBilling: true, customerType: 'Corporate',
+      city: '', state: '', pincode: '', creditDays: '30', creditLimit: '0',
+      attachments: { gstCert: '', panCard: '', tradeLicense: '', nda: '' }
     });
   };
-
-  const selectedCustomerData = useMemo(() => {
-    if (!selectedCustomerId) return null;
-    return customers.find(c => c.id === selectedCustomerId) || null;
-  }, [selectedCustomerId, customers]);
-
-  const selectedIntel = useMemo(() => {
-    if (!selectedCustomerId) return null;
-    return customerIntelMap[selectedCustomerId];
-  }, [selectedCustomerId, customerIntelMap]);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-700 font-body">
@@ -315,7 +294,6 @@ export function CustomerOrders({
         </div>
       </header>
 
-      {/* KPI SUMMARY CARDS: ES-09 Golden Metrics Restoration */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 px-1">
         {[
           { label: 'Total', val: kpis.total, icon: Users, color: 'text-blue-600', bg: 'bg-blue-50' },
@@ -377,7 +355,7 @@ export function CustomerOrders({
                 <TableCell><span className="text-sm font-display font-black text-rose-600">₹ {customerIntelMap[item.id]?.outstanding.toLocaleString()}</span></TableCell>
                 <TableCell className="text-center"><Badge className={cn("text-[9px] font-bold uppercase px-3 rounded-none", item.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400')}>{item.status || 'Active'}</Badge></TableCell>
                 <TableCell className="text-right px-10 rounded-none">
-                   <DropdownMenu>
+                   <DropdownMenu modal={false} onOpenChange={(open) => !open && erpRecoveryProtocol()}>
                       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9 rounded-none hover:bg-slate-100"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100">
                          <DropdownMenuItem onSelect={() => setSelectedCustomerId(item.id)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><ExternalLink className="h-4 w-4" /> View Profile</DropdownMenuItem>
@@ -389,90 +367,9 @@ export function CustomerOrders({
                 </TableCell>
               </TableRow>
             ))}
-            {filteredItems.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="h-[400px] text-center bg-white">
-                  <div className="flex flex-col items-center justify-center opacity-30 py-10">
-                    <div className="p-6 bg-slate-50 rounded-full mb-6">
-                      <XCircle className="h-12 w-12 text-slate-300" />
-                    </div>
-                    <p className="text-[#001F3D] font-headline font-bold text-xs uppercase tracking-widest">Matrix Query Null</p>
-                    <p className="text-[10px] text-slate-400 mt-2 max-w-xs mx-auto">No identity nodes matched the current filter parameters.</p>
-                  </div>
-                </TableCell>
-              </TableRow>
-            )}
           </TableBody>
         </Table>
       </Card>
-
-      <Sheet open={!!selectedCustomerId} onOpenChange={(open) => !open && setSelectedCustomerId(null)}>
-        <SheetContent className="sm:max-w-[800px] p-0 border-none shadow-2xl bg-white flex flex-col h-screen font-body overflow-hidden">
-          {selectedCustomerData && (
-            <>
-              <SheetHeader className="p-10 bg-[#001F3D] text-white flex flex-row justify-between items-center shrink-0">
-                 <div className="flex items-center gap-6">
-                    <div className="h-20 w-20 rounded-none bg-white/10 flex items-center justify-center border-2 border-white/20 shadow-2xl backdrop-blur-md">
-                       <Building2 className="h-10 w-10 text-primary" />
-                    </div>
-                    <div>
-                       <SheetTitle className="text-3xl font-display font-black uppercase tracking-tight text-white leading-none mb-2">{selectedCustomerData.name}</SheetTitle>
-                       <SheetDescription className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/40">Identity Node: {selectedCustomerData.id} • Short Code: {selectedCustomerData.shortCode}</SheetDescription>
-                    </div>
-                 </div>
-                 <div className="text-right">
-                    <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest mb-1">Status Node</p>
-                    <Badge className="bg-emerald-500 text-white text-xl font-display font-black py-2 px-6 rounded-none">{selectedCustomerData.status || 'Active'}</Badge>
-                 </div>
-              </SheetHeader>
-
-              <ScrollArea className="flex-1">
-                 <div className="p-10 space-y-12 pb-32">
-                    <div className="grid grid-cols-2 gap-8">
-                       <Card className="p-8 bg-slate-50 border-none shadow-inner rounded-none space-y-6">
-                          <div className="flex items-center gap-3 text-primary"><DollarSign className="h-4 w-4" /><h4 className="text-[10px] font-black uppercase tracking-widest">Financial Yield</h4></div>
-                          <div className="space-y-4">
-                             <div className="flex justify-between items-end"><span className="text-[9px] font-bold text-slate-400 uppercase">PO Value</span><span className="text-2xl font-display font-bold text-slate-900">₹ {selectedIntel?.poVal.toLocaleString()}</span></div>
-                             <div className="flex justify-between items-center"><span className="text-[9px] font-bold text-slate-400 uppercase">Outstanding</span><span className="text-sm font-display font-black text-rose-600">₹ {selectedIntel?.outstanding.toLocaleString()}</span></div>
-                          </div>
-                       </Card>
-                       <Card className="p-8 bg-slate-50 border-none shadow-inner rounded-none space-y-6">
-                          <div className="flex items-center gap-3 text-indigo-600"><Target className="h-4 w-4" /><h4 className="text-[10px] font-black uppercase tracking-widest">Operational Sync</h4></div>
-                          <div className="space-y-6">
-                             <div className="flex justify-between items-end"><span className="text-[9px] font-bold text-slate-400 uppercase">Active Work Orders</span><span className="text-xl font-display font-bold text-primary">{selectedIntel?.activeWO}</span></div>
-                             <div className="flex justify-between items-end"><span className="text-[9px] font-bold text-slate-400 uppercase">Proposals</span><span className="text-xl font-display font-bold text-slate-700">{selectedIntel?.quotes}</span></div>
-                          </div>
-                       </Card>
-                    </div>
-
-                    <div className="space-y-6">
-                       <h3 className="text-xs font-bold uppercase tracking-widest text-[#001F3D] border-l-4 border-primary pl-4">Account Profile</h3>
-                       <div className="grid grid-cols-1 gap-4 bg-slate-50 p-8 rounded-none">
-                          <div className="flex flex-col gap-1 border-b border-slate-200 pb-4">
-                             <span className="text-[9px] font-bold text-slate-400 uppercase">Primary Contact</span>
-                             <span className="text-sm font-black uppercase text-[#001F3D]">{selectedCustomerData.contactPerson}</span>
-                             <span className="text-xs font-bold text-slate-500">{selectedCustomerData.contactNumber}</span>
-                          </div>
-                          <div className="flex flex-col gap-1 border-b border-slate-200 pb-4">
-                             <span className="text-[9px] font-bold text-slate-400 uppercase">Network Identifier</span>
-                             <span className="text-sm font-bold text-slate-700">{selectedCustomerData.email}</span>
-                          </div>
-                          <div className="flex flex-col gap-1">
-                             <span className="text-[9px] font-bold text-slate-400 uppercase">Registered Address</span>
-                             <span className="text-xs font-medium text-slate-600 leading-relaxed uppercase">{selectedCustomerData.address}</span>
-                          </div>
-                       </div>
-                    </div>
-                 </div>
-              </ScrollArea>
-              <div className="absolute bottom-0 left-0 right-0 p-8 bg-white/80 backdrop-blur-md border-t border-slate-100 flex justify-end gap-4 z-50">
-                 <Button variant="ghost" className="h-12 px-8 rounded-none font-bold uppercase text-[9px] text-slate-400" onClick={() => setSelectedCustomerId(null)}>Exit Matrix</Button>
-                 <Button className="h-12 px-10 bg-[#001F3D] text-white rounded-none font-bold uppercase text-[9px] shadow-xl" onClick={() => { handleEditIdentity(selectedCustomerData); }}>Modify Identity</Button>
-              </div>
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
 
       <Dialog open={isAddIdentityOpen} onOpenChange={(open) => {
         setIsAddIdentityOpen(open);
@@ -499,7 +396,6 @@ export function CustomerOrders({
                       <div className="space-y-2">
                         <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1 flex items-center gap-2"><Hash className="h-3 w-3" /> Customer Short Code (3 letters)</Label>
                         <Input maxLength={3} placeholder="SMI" className="h-12 bg-white border-2 border-primary/10 rounded-none font-black uppercase font-code text-center text-lg focus-visible:ring-primary/20" value={newIdentity.shortCode} onChange={(e)=>handleInputChange('shortCode', e.target.value.toUpperCase())} />
-                        <p className="text-[8px] text-slate-400 font-bold uppercase mt-1 leading-none italic">* Required for sequential Work Order numbering matrix.</p>
                       </div>
                    </div>
                    
@@ -575,9 +471,9 @@ export function CustomerOrders({
              </div>
           </ScrollArea>
           <DialogFooter className="p-8 bg-slate-50 border-t border-slate-100 flex justify-end gap-4 rounded-none">
-             <Button variant="ghost" className="h-14 px-10 rounded-none font-bold uppercase text-[10px] tracking-widest" onClick={()=>setIsAddIdentityOpen(false)}>Cancel</Button>
-             <Button className="h-14 px-16 bg-[#001F3D] text-white rounded-none font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleSaveIdentity}>
-                <Check className="h-4 w-4" /> Save Customer
+             <Button variant="ghost" disabled={isProcessing} className="h-14 px-10 rounded-none font-bold uppercase text-[10px] tracking-widest" onClick={()=>setIsAddIdentityOpen(false)}>Cancel</Button>
+             <Button disabled={isProcessing} className="h-14 px-16 bg-[#001F3D] text-white rounded-none font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleSaveIdentity}>
+                {isProcessing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save Customer
              </Button>
           </DialogFooter>
         </DialogContent>
@@ -585,7 +481,7 @@ export function CustomerOrders({
 
       <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => {
         setIsDeleteDialogOpen(open);
-        if (!open) { setCustomerToDelete(null); setDeleteStep(1); }
+        if (!open) { setCustomerToDelete(null); setDeleteStep(1); erpRecoveryProtocol(); }
       }}>
         <DialogContent className="max-w-md bg-white border-none shadow-2xl p-0 rounded-none overflow-hidden">
            <DialogHeader className={cn("p-8 bg-red-600 text-white flex flex-row items-center gap-4 rounded-none")}>
@@ -605,18 +501,18 @@ export function CustomerOrders({
                    <div className="space-y-2">
                       <Label className="text-[10px] font-bold uppercase text-slate-500">Authorization Key</Label>
                       <div className="relative">
-                        <Input type={showDeletePassword ? "text" : "password"} className="h-14 bg-slate-50 border-none rounded-none font-bold text-center" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} />
+                        <Input type={showDeletePassword ? "text" : "password"} className="h-14 bg-slate-50 border-none rounded-none font-bold text-center" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} autoComplete="new-password" />
                         <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 hover:text-slate-50">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                       </div>
                    </div>
-                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12 uppercase font-bold text-[10px]" onClick={() => setDeleteStep(1)}>Back</Button><Button className="flex-1 bg-blue-600 text-white rounded-none h-12 uppercase font-bold text-[10px]" onClick={handleVerifyPassword}>Authorize</Button></div>
+                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12 uppercase font-bold text-[10px]" onClick={() => setDeleteStep(1)}>Back</Button><Button disabled={isVerifyingPassword} className="flex-1 bg-blue-600 text-white rounded-none h-12 uppercase font-bold text-[10px]" onClick={handleVerifyPassword}>{isVerifyingPassword ? <RefreshCw className="h-4 w-4 animate-spin" /> : 'Authorize'}</Button></div>
                 </div>
               )}
               {deleteStep === 3 && (
                 <div className="space-y-6 text-center">
                    <AlertTriangle className="h-14 w-14 text-red-600 mx-auto animate-pulse" />
                    <h4 className="text-xl font-display font-black text-red-600 uppercase">Confirm Destruction</h4>
-                   <div className="flex gap-4 pt-4"><Button variant="ghost" className="flex-1 rounded-none h-12 uppercase font-bold text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Cancel</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-black text-[10px]" onClick={handleFinalDelete}>Delete Permanently</Button></div>
+                   <div className="flex gap-4 pt-4"><Button variant="ghost" className="flex-1 rounded-none h-12 uppercase font-bold text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Cancel</Button><Button disabled={isProcessing} className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-black text-[10px]" onClick={handleFinalDelete}>{isProcessing ? <RefreshCw className="h-4 w-4 animate-spin" /> : 'Delete Permanently'}</Button></div>
                 </div>
               )}
            </div>

@@ -34,10 +34,25 @@ import { collection, query, orderBy, limit } from 'firebase/firestore';
 import { format, isValid } from 'date-fns';
 
 /**
- * User Logs Dashboard
- * Accessible exclusively to Master Admin node.
- * Provides a high-fidelity audit trail of all institutional mutations.
+ * Institutional Date Parser
+ * Safely converts Firestore Timestamps or strings to formatted display nodes.
  */
+function formatLogDate(ts: any, pattern: string) {
+  if (!ts) return '---';
+  let date: Date;
+  
+  if (ts && typeof ts.toDate === 'function') {
+    date = ts.toDate();
+  } else if (ts && ts.seconds !== undefined) {
+    date = new Date(ts.seconds * 1000);
+  } else {
+    date = new Date(ts);
+  }
+  
+  if (!isValid(date)) return '---';
+  return format(date, pattern);
+}
+
 export function UserLogs() {
   const db = useFirestore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -49,27 +64,6 @@ export function UserLogs() {
   );
   
   const { data: allLogs, isLoading } = useCollection<AuditLog>(logsQuery as any);
-
-  /**
-   * Institutional Date Parser
-   * Safely converts Firestore Timestamps or strings to formatted display nodes.
-   */
-  const formatLogDate = (ts: any, pattern: string) => {
-    if (!ts) return '---';
-    let date: Date;
-    
-    // Handle Firestore Timestamp objects
-    if (ts && typeof ts.toDate === 'function') {
-      date = ts.toDate();
-    } else if (ts && ts.seconds !== undefined) {
-      date = new Date(ts.seconds * 1000);
-    } else {
-      date = new Date(ts);
-    }
-    
-    if (!isValid(date)) return '---';
-    return format(date, pattern);
-  };
 
   const filteredLogs = useMemo(() => {
     if (!allLogs) return [];
@@ -84,7 +78,6 @@ export function UserLogs() {
   }, [allLogs, searchTerm, severityFilter]);
 
   const kpis = useMemo(() => {
-    if (!filteredLogs) return { total: 0, updates: 0, deletions: 0, alerts: 0 };
     return {
       total: filteredLogs.length,
       updates: filteredLogs.filter(l => l.action.includes('UPDATE') || l.action.includes('CREATE')).length,
@@ -94,12 +87,12 @@ export function UserLogs() {
   }, [filteredLogs]);
 
   const exportCSV = () => {
-    const headers = ["Timestamp", "User", "Module", "Action", "Record ID", "Severity", "Details"];
+    const headers = ["Timestamp", "User", "Action", "Module", "Record ID", "Severity", "Details"];
     const rows = filteredLogs.map(l => [
       formatLogDate(l.timestamp, 'yyyy-MM-dd HH:mm:ss'),
       l.user,
-      (l as any).module || '---',
       l.action,
+      (l as any).module || '---',
       l.recordId || '---',
       (l as any).severity || 'INFO',
       `"${(l.details || '').replace(/"/g, '""')}"`
@@ -108,7 +101,7 @@ export function UserLogs() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `Audit_Log_${format(new Date(), 'yyyyMMdd')}.csv`;
+    link.download = `Institutional_Audit_Ledger_${format(new Date(), 'yyyyMMdd')}.csv`;
     link.click();
   };
 
@@ -218,18 +211,6 @@ export function UserLogs() {
                   </TableCell>
                 </TableRow>
               ))}
-              {filteredLogs.length === 0 && !isLoading && (
-                <TableRow>
-                  <TableCell colSpan={6} className="h-96 text-center">
-                    <div className="flex flex-col items-center justify-center opacity-30 py-10">
-                      <div className="p-10 bg-slate-50 rounded-[3rem] mb-6">
-                        <History className="h-16 w-16 text-slate-300" />
-                      </div>
-                      <p className="text-sm font-bold uppercase tracking-widest text-slate-400">No audit entries discovered</p>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )}
             </TableBody>
           </Table>
         </div>

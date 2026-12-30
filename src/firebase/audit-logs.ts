@@ -24,11 +24,12 @@ export interface UserActivityLog {
 export async function logUserActivity(db: Firestore, log: UserActivityLog) {
   try {
     if (!db) return;
-    await addDoc(collection(db, 'audit_logs'), {
+    // Non-blocking call: we don't await this in the UI thread
+    addDoc(collection(db, 'audit_logs'), {
       ...log,
       timestamp: serverTimestamp()
     });
   } catch (error) {
-    console.error('[AUDIT_PROTOCOL_FAILURE]', error);
+    console.warn('[AUDIT_PROTOCOL_FAILURE]', error);
   }
 }

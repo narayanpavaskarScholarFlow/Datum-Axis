@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
@@ -128,11 +127,9 @@ export function ShopFloorOrders({
     });
   }, [orders, searchTerm]);
 
-  // LIVE EXPENSE AGGREGATION: Reading linked entries from Account Payable Matrix (Read-Only)
   const orderExpensesMap = useMemo(() => {
     const map: Record<string, number> = {};
     billing.forEach(r => {
-      // Match by orderId / WO node. Types include purchase_invoice and outward_payment (AP Workspace)
       if (r.orderId && (r.type === 'purchase_invoice' || r.type === 'outward_payment')) {
         map[r.orderId] = (map[r.orderId] || 0) + (r.amount || 0);
       }
@@ -213,7 +210,7 @@ export function ShopFloorOrders({
   const handleVerifyPassword = () => {
     if (!recordToDelete) return;
     const isMasterAdminNode = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
-    const isMatch = (currentUserNode && currentUserNode.password === passwordAttempt) || (isMasterAdminNode && passwordAttempt === 'admin123');
+    const isMatch = (currentUserNode && currentUserNode.password === passwordAttempt.trim()) || (isMasterAdminNode && passwordAttempt.trim() === 'admin123');
     
     if (isMatch) {
       setDeleteStep(3);
@@ -293,8 +290,8 @@ export function ShopFloorOrders({
                             <DropdownMenuSeparator />
                           </>
                         )}
-                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => onNavigateToOrderDetails?.(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-4 w-4" /> Edit Node</DropdownMenuItem>}
-                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleOpenDelete(order)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> Delete Node</DropdownMenuItem>}
+                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => onNavigateToOrderDetails?.(order.id)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Edit2 className="h-4 w-4" /> Edit Node</DropdownMenuItem>}
+                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleOpenDelete(order)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> Delete Node</DropdownMenuItem>}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </TableCell>
