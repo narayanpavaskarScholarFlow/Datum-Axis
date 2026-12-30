@@ -235,6 +235,8 @@ export interface BillingRecord {
   tcsRate?: number;
   tcsAmount?: number;
   orderId?: string;
+  workOrderId?: string;
+  workOrderNumber?: string;
   paymentMethod?: string;
   dueDate?: string;
   revisionNumber?: string;

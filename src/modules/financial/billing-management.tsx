@@ -806,6 +806,37 @@ const FullPageEditor = ({
                     </div>
                   )}
 
+                  {isAccountPayable && (
+                    <div className="space-y-1 pt-2 border-t border-slate-100 mt-2">
+                      <Label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Linked Work Order (Expense Tracking)</Label>
+                      <Select 
+                        disabled={readOnly} 
+                        value={formData.orderId || 'NONE'} 
+                        onValueChange={(val) => {
+                          const updates: any = {
+                            orderId: val === 'NONE' ? '' : val,
+                            workOrderId: val === 'NONE' ? '' : val,
+                            workOrderNumber: val === 'NONE' ? '' : val
+                          };
+                          setFormData(prev => ({ ...prev, ...updates }));
+                        }}
+                      >
+                        <SelectTrigger className="h-10 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-[10px] font-bold uppercase shadow-inner">
+                          <SelectValue placeholder="General Expense / Overhead" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-xl shadow-2xl border-slate-100">
+                          <SelectItem value="NONE" className="text-[10px] font-bold uppercase py-2">NONE / GENERAL EXPENSE</SelectItem>
+                          {orders.filter(o => o.status !== 'Delivered').map(order => (
+                            <SelectItem key={order.id} value={order.id} className="text-[10px] font-bold uppercase py-2">
+                              #{order.id} [{order.customerCode || '???'}]
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[7px] text-slate-400 font-medium italic ml-1">* Linking synchronizes this payment with the Work Order ledger.</p>
+                    </div>
+                  )}
+
                   {formData.sourceDocType === 'WORK ORDER' && formData.sourceDocId && formData.referenceNumber === 'NO_LINKED_QUOTATION' && (
                     <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl flex items-start gap-3">
                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
