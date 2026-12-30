@@ -6,6 +6,13 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { 
   History, 
   Search, 
@@ -171,7 +178,7 @@ export function UserLogs() {
                     <Badge className={cn(
                       "text-[8px] font-black uppercase px-3 py-1 rounded-none",
                       (log as any).severity === 'ALERT' ? "bg-red-600 text-white" :
-                      (log as any).severity === 'WARNING' ? "bg-amber-500 text-white" :
+                      (log as any).severity === 'WARNING' ? "bg-amber-50 text-white" :
                       "bg-slate-100 text-slate-400"
                     )}>
                       {(log as any).severity || 'INFO'}
