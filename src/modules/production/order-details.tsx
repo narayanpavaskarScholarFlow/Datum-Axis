@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -32,14 +33,15 @@ import {
   UserCheck,
   Loader2,
   AlertCircle,
-  ChevronRight
+  ChevronRight,
+  Send
 } from 'lucide-react';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
 import { Customer, SystemUser as StaffMember, Order, UISettings, BillingRecord, BillingLineItem, DropdownOption } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { DatePicker } from '@/components/ui/date-picker';
-import { useFirestore, useFirebase, useCollection, useMemoFirebase } from '@/firebase';
-import { doc, runTransaction, getDoc, collection } from 'firebase/firestore';
+import { useFirestore, useFirebase, useCollection, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
+import { doc, runTransaction, getDoc, collection, setDoc, serverTimestamp } from 'firebase/firestore';
 import { logUserActivity } from '@/firebase/audit-logs';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -213,7 +215,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
   }, [isNew, customerCode, typeOfWork, db, mergedWorkTypes]);
 
   const handleQuotationSelection = (selectedQId: string) => {
-    // 1. Reset stale state for dependent fields
     setCustomer("");
     setCustomerId("");
     setCustomerCode("");
@@ -223,7 +224,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
     setPoNumber("");
     setJustification("");
 
-    // 2. Process special node cases
     if (selectedQId === 'DIRECT_WO') {
       setQuotationId("DIRECT_WO");
       toast({ title: "Direct Protocol Node", description: "Quotation requirement bypassed." });
@@ -235,25 +235,17 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       return;
     }
 
-    // 3. Strict binding to selected quotation node
     const q = quotationsList.find(x => x.id === selectedQId || x.number === selectedQId);
     if (q) {
       setQuotationId(q.id);
       setCustomer(q.customerName);
       setCustomerId(q.customerId);
-      
       const custRecord = customers.find(c => c.id === q.customerId || c.name === q.customerName);
       if (custRecord) setCustomerCode(custRecord.shortCode || "");
-      
-      // Calculate budget: 50% of the selected Quotation's pre-GST subtotal
       const taxableBase = q.taxableValue || q.subTotal || 0;
       setTargetBudget((taxableBase * 0.5).toFixed(2));
       setOrderItems(q.items || []);
-      
-      toast({ 
-        title: "Matrix Synchronized", 
-        description: `Quotation #${q.number} linked. Identity and yield nodes mapped.` 
-      });
+      toast({ title: "Matrix Synchronized", description: `Quotation #${q.number} linked.` });
     }
   };
 
@@ -265,8 +257,15 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       return;
     }
 
+    const isDirectWO = quotationId === 'DIRECT_WO';
+    if (isDirectWO && !justification.trim()) {
+      toast({ variant: "destructive", title: "Reason Required", description: "Direct Work Orders require operational justification." });
+      return;
+    }
+
     setIsCommitting(true);
     const currentUserNode = staff.find(u => u.id === (authUser?.uid));
+    const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
 
     try {
       const formatDate = (isoStr: string) => {
@@ -274,6 +273,42 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         return isValid(date) ? format(date, 'dd.MM.yyyy') : isoStr;
       };
 
+      if (isNew && isDirectWO && !isMasterAdmin) {
+        // REQUEST WORKFLOW: Non-admin users must submit a request for Direct WOs
+        const requestId = `REQ-${Date.now()}`;
+        const requestData = {
+          id: requestId,
+          customer, customerId, customerCode,
+          typeOfWork, startDate: formatDate(startDateStr), endDate: formatDate(endDateStr),
+          priority, allocatedBudget: targetBudget, justification,
+          projectOwner: projectOwner || 'Not Assigned',
+          productionLead: lead || 'Unassigned',
+          requestedBy: currentUserNode?.name || 'System User',
+          requestedById: authUser?.uid || '',
+          requestedAt: new Date().toISOString(),
+          approvalStatus: 'PENDING',
+          isDirectWO: true,
+          items: orderItems
+        };
+
+        await setDoc(doc(db, 'work_order_requests', requestId), requestData);
+        
+        logUserActivity(db, {
+          userName: currentUserNode?.name,
+          userRole: currentUserNode?.role,
+          module: 'Work Orders',
+          action: 'REQUEST_DIRECT',
+          recordId: requestId,
+          details: 'Direct Work Order request submitted for Admin approval.',
+          severity: 'INFO'
+        });
+
+        toast({ title: "Request Transmitted", description: "Direct Work Order submitted for Admin approval." });
+        onBack();
+        return;
+      }
+
+      // STANDARD WORKFLOW: Linking a Quote or Admin Creating Direct WO
       const result = await runTransaction(db, async (transaction) => {
         const matchedType = mergedWorkTypes.find(t => t.label === typeOfWork);
         const typeCode = matchedType?.code || "GEN";
@@ -283,19 +318,12 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
         const finalId = isNew ? `${customerCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}` : displayId;
 
-        const isDirectWO = quotationId === 'DIRECT_WO';
-        const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
-        
-        let finalStatus = status;
-        let approvalStatus = (isNew && isDirectWO && !isMasterAdmin) ? 'PENDING' : 'APPROVED';
-        if (isNew && isDirectWO && !isMasterAdmin) finalStatus = 'Draft';
-
         const orderToSave: Order = {
           id: finalId,
           customer, customerId, customerCode,
           poNumber, poId, quotationId, jobWorkId, typeOfWork,
           startDate: formatDate(startDateStr), endDate: formatDate(endDateStr),
-          priority, status: finalStatus, owner: lead || 'Unassigned', projectOwner: projectOwner || 'Not Assigned',
+          priority, status: status, owner: lead || 'Unassigned', projectOwner: projectOwner || 'Not Assigned',
           targetBudget: targetBudget || '0', items: orderItems,
           progress: isNew ? 0 : (orders.find(o => o.id === orderId)?.progress || 0),
           amountSpent: isNew ? '₹ 0.00' : (orders.find(o => o.id === orderId)?.amountSpent || '₹ 0.00'),
@@ -304,7 +332,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
 
         if (isDirectWO) {
           (orderToSave as any).isDirectWO = true;
-          (orderToSave as any).approvalStatus = approvalStatus;
+          (orderToSave as any).approvalStatus = 'APPROVED';
           (orderToSave as any).justification = justification;
         }
 
@@ -317,7 +345,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
            }
         }
 
-        return { success: true, id: finalId, isDirectWO, isMasterAdmin };
+        return { success: true, id: finalId };
       });
 
       logUserActivity(db, {
@@ -326,15 +354,11 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         module: 'Work Orders',
         action: isNew ? 'CREATE' : 'UPDATE',
         recordId: result.id,
-        details: isNew ? `Work Order initialized. ${result.isDirectWO ? 'Direct order pending approval.' : 'Quote linked.'}` : 'Identity metadata synchronized.',
+        details: isNew ? 'Work Order officially initialized.' : 'Identity metadata synchronized.',
         severity: 'INFO'
       });
 
-      if (isNew && result.isDirectWO && !result.isMasterAdmin) {
-        toast({ title: "Protocol Initiated", description: "Direct Work Order submitted for Admin approval." });
-      } else {
-        toast({ title: "Work Order Committed" });
-      }
+      toast({ title: isNew ? "Work Order Finalized" : "Matrix Synchronized" });
       onBack();
     } catch (err: any) {
       toast({ variant: "destructive", title: "Persistence Failure", description: err.message });
@@ -373,7 +397,8 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           <button type="button" onClick={onBack} className="h-12 px-6 rounded-xl text-slate-400 font-bold uppercase text-[10px] tracking-widest hover:text-slate-900 transition-all">Discard</button>
           {!readOnly && (
             <Button disabled={isCommitting} className="bg-[#001F3D] hover:bg-black text-white h-12 px-8 rounded-xl font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleCommitOrder}>
-              {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {isNew ? 'Finalize Order' : 'Sync Identity'}
+              {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : (isDirectWOSelection && !(currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node')) ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />} 
+              {isNew ? (isDirectWOSelection && !(currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node') ? 'Request Approval' : 'Finalize Order') : 'Sync Identity'}
             </Button>
           )}
         </div>
@@ -461,7 +486,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
               {isDirectWOSelection && (
                 <div className="space-y-3 animate-in slide-in-from-top-4 duration-500">
                    <Label className="text-[10px] font-bold uppercase text-rose-500 tracking-widest ml-1">Justification / Reason (Required)</Label>
-                   <Textarea placeholder="e.g. Urgent internal rework / Verbal PO authorization..." className="min-h-[100px] bg-red-50/30 border-red-100 rounded-2xl text-xs font-medium" value={justification} onChange={(e)=>setJustification(e.target.value)} />
+                   <Textarea readOnly={readOnly} placeholder="e.g. Urgent internal rework / Verbal PO authorization..." className="min-h-[100px] bg-red-50/30 border-red-100 rounded-2xl text-xs font-medium" value={justification} onChange={(e)=>setJustification(e.target.value)} />
                 </div>
               )}
             </div>

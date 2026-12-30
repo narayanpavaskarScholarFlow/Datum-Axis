@@ -37,7 +37,11 @@ import {
   RotateCcw,
   CheckCircle2,
   FileDown,
-  XCircle
+  XCircle,
+  Clock,
+  ClipboardCheck,
+  Send,
+  ArrowRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -57,11 +61,12 @@ import {
   DropdownMenuTrigger 
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking, useCollection, useMemoFirebase } from '@/firebase';
+import { doc, collection, setDoc, runTransaction, getDoc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
@@ -97,15 +102,17 @@ export function ShopFloorOrders({
 }: ShopFloorOrdersProps) {
   const { firestore: db, auth, user: authUser } = useFirebase();
   const { toast } = useToast();
-  const isMobile = useIsMobile();
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
+  const [activeMainTab, setActiveMainTab] = useState('ledger');
+  const [approvalStatusFilter, setApprovalStatusFilter] = useState('PENDING');
   
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState(1);
   const [passwordAttempt, setPasswordAttempt] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<Order | null>(null);
+  
   const [rejectionModalOpen, setRejectionModalOpen] = useState(false);
   const [rejectionTargetId, setRejectionTargetId] = useState<string | null>(null);
   const [rejectionNote, setRejectionNote] = useState('');
@@ -114,7 +121,19 @@ export function ShopFloorOrders({
   const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
   const isLedgerReadOnly = permissions['orders-ledger'] === 'read';
 
-  useEffect(() => { setSearchTerm(initialSearch); }, [initialSearch]);
+  // Requests Node Listener
+  const requestsQuery = useMemoFirebase(() => collection(db, 'work_order_requests'), [db]);
+  const { data: allRequests } = useCollection<any>(requestsQuery);
+
+  const pendingRequestsCount = useMemo(() => {
+    return (allRequests || []).filter(r => r.approvalStatus === 'PENDING').length;
+  }, [allRequests]);
+
+  const filteredRequests = useMemo(() => {
+    return (allRequests || [])
+      .filter(r => r.approvalStatus === approvalStatusFilter)
+      .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
+  }, [allRequests, approvalStatusFilter]);
 
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
@@ -137,46 +156,100 @@ export function ShopFloorOrders({
     return map;
   }, [billing]);
 
-  const handleApproveOrder = async (orderId: string) => {
+  const handleApproveRequest = async (request: any) => {
     if (!isMasterAdmin) return;
-    updateDocumentNonBlocking(doc(db, 'orders', orderId), {
-      status: 'Planning',
-      approvalStatus: 'APPROVED',
-      approvedBy: currentUserNode?.name,
-      approvedAt: new Date().toISOString()
-    });
-    logUserActivity(db, {
-      userName: currentUserNode?.name,
-      userRole: currentUserNode?.role,
-      module: 'Production Hub',
-      action: 'APPROVE',
-      recordId: orderId,
-      details: 'Direct Work Order approved for production.',
-      severity: 'INFO'
-    });
-    toast({ title: "Order Authorized", description: `Work Order #${orderId} is now active.` });
+    try {
+      const result = await runTransaction(db, async (transaction) => {
+        const typeCode = "GEN"; // Default for direct WOs, can be refined based on type
+        const counterRef = doc(db, 'production_sequences', `${request.customerShortCode}_${typeCode}`);
+        const counterDoc = await transaction.get(counterRef);
+        
+        const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
+        const finalId = `${request.customerShortCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}`;
+
+        const orderToCreate: Order = {
+          id: finalId,
+          customer: request.customer,
+          customerId: request.customerId,
+          customerCode: request.customerShortCode,
+          typeOfWork: request.typeOfWork,
+          startDate: request.startDate,
+          endDate: request.endDate,
+          priority: request.priority,
+          status: 'Planning',
+          owner: request.productionLead || 'Unassigned',
+          projectOwner: request.projectOwner || 'Not Assigned',
+          targetBudget: request.allocatedBudget || '0',
+          items: request.items || [],
+          progress: 0,
+          amountSpent: '₹ 0.00',
+          routing: []
+        };
+        
+        // Extended metadata
+        (orderToCreate as any).isDirectWO = true;
+        (orderToCreate as any).approvalStatus = 'APPROVED';
+        (orderToCreate as any).justification = request.justification;
+        (orderToCreate as any).approvedBy = currentUserNode?.name;
+        (orderToCreate as any).approvedAt = new Date().toISOString();
+
+        transaction.set(doc(db, 'orders', finalId), orderToCreate);
+        transaction.set(counterRef, { current: nextSerial }, { merge: true });
+        transaction.update(doc(db, 'work_order_requests', request.id), { 
+          approvalStatus: 'APPROVED', 
+          approvedBy: currentUserNode?.name,
+          approvedAt: new Date().toISOString(),
+          createdWorkOrderId: finalId
+        });
+
+        return { id: finalId };
+      });
+
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Work Orders',
+        action: 'APPROVE',
+        recordId: result.id,
+        details: 'Direct Work Order request authorized and finalized.',
+        severity: 'INFO'
+      });
+
+      toast({ title: "Order Authorized", description: `Work Order #${result.id} is now active.` });
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Approval Failed", description: err.message });
+    } finally {
+      erpRecoveryProtocol();
+    }
   };
 
-  const handleRejectOrder = async () => {
+  const handleRejectRequest = async () => {
     if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
-    updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
-      status: 'Draft',
-      approvalStatus: 'REJECTED',
-      rejectionNote: rejectionNote,
-      rejectedBy: currentUserNode?.name,
-      rejectedAt: new Date().toISOString()
-    });
-    logUserActivity(db, {
-      userName: currentUserNode?.name,
-      userRole: currentUserNode?.role,
-      module: 'Production Hub',
-      action: 'REJECT',
-      recordId: rejectionTargetId,
-      details: `Work Order rejected: ${rejectionNote}`,
-      severity: 'WARNING'
-    });
-    toast({ variant: "destructive", title: "Order Rejected", description: "Node state set to REJECTED." });
-    setRejectionModalOpen(false); setRejectionNote(''); setRejectionTargetId(null);
+    try {
+      await setDoc(doc(db, 'work_order_requests', rejectionTargetId), {
+        approvalStatus: 'REJECTED',
+        rejectedBy: currentUserNode?.name,
+        rejectedAt: new Date().toISOString(),
+        rejectionReason: rejectionNote
+      }, { merge: true });
+
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Work Orders',
+        action: 'REJECT',
+        recordId: rejectionTargetId,
+        details: `Direct WO Request rejected: ${rejectionNote}`,
+        severity: 'WARNING'
+      });
+
+      toast({ variant: "destructive", title: "Request Rejected", description: "Feedback node transmitted." });
+    } finally {
+      setRejectionModalOpen(false); 
+      setRejectionNote(''); 
+      setRejectionTargetId(null);
+      erpRecoveryProtocol();
+    }
   };
 
   const handleFinalDelete = async () => {
@@ -199,12 +272,6 @@ export function ShopFloorOrders({
     setIsDeleteDialogOpen(false); 
     setRecordToDelete(null); 
     erpRecoveryProtocol();
-  };
-
-  const handleOpenDelete = (order: Order) => {
-    setRecordToDelete(order);
-    setDeleteStep(1);
-    setIsDeleteDialogOpen(true);
   };
 
   const handleVerifyPassword = () => {
@@ -234,85 +301,174 @@ export function ShopFloorOrders({
   };
 
   return (
-    <div className="flex flex-col gap-10 animate-in fade-in duration-1000">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 px-2 no-print">
-        <div className="relative flex-1 w-full md:w-96 group">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
-          <Input placeholder="Search Master Ledger..." className="pl-12 h-12 bg-white border-none shadow-xl rounded-2xl text-xs font-bold uppercase" value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} autoComplete="off" />
+    <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
+      <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
+        <div className="flex-1 w-full md:w-auto">
+          <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-fit">
+            <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
+              <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
+                Operational Ledger
+              </TabsTrigger>
+              {isMasterAdmin && (
+                <TabsTrigger value="approvals" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-red-600 data-[state=active]:text-white shadow-sm relative">
+                  WO Approvals
+                  {pendingRequestsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 h-5 w-5 bg-amber-500 text-white rounded-full flex items-center justify-center text-[9px] border-2 border-white font-bold animate-pulse">
+                      {pendingRequestsCount}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </Tabs>
         </div>
-      </div>
 
-      <Card className="overflow-hidden border-none shadow-2xl rounded-[2rem] bg-white no-print">
-        <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Filter className="h-4 w-4 text-primary" />
-            <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Operational Ledger</span>
-          </div>
-          <div className="flex items-center gap-4">
-             <Button 
+        {activeMainTab === 'ledger' && (
+          <div className="flex items-center gap-4 w-full md:w-auto">
+            <div className="relative group flex-1 md:w-64">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-300" />
+              <Input placeholder="Search threads..." className="pl-10 h-10 bg-white border-slate-200 rounded-xl text-xs font-bold uppercase" value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} autoComplete="off" />
+            </div>
+            <Button 
               onClick={() => onNavigateToOrderDetails?.(null)}
-              className="bg-[#0B3B73] hover:bg-[#0B3B73]/90 text-white px-4 py-2 rounded-md text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5 whitespace-nowrap shrink-0"
-             >
-               <Plus className="h-3.5 w-3.5" /> + NEW WORK ORDER
-             </Button>
-             <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">
-               {filteredOrders.length} Threads
-             </Badge>
+              className="bg-[#0B3B73] hover:bg-[#0B3B73]/90 text-white h-10 px-6 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 whitespace-nowrap shadow-lg"
+            >
+              <Plus className="h-4 w-4" /> NEW WORK ORDER
+            </Button>
           </div>
-        </div>
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader className="bg-white border-b border-slate-100">
-              <TableRow>
-                <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-slate-400">Timeline</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-center w-32">Expense</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer Identity</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-slate-400">Owner</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-center w-40">Status</TableHead>
-                <TableHead className="text-right px-10 w-20"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredOrders.map((order) => (
-                <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group transition-colors">
-                  <TableCell className="px-10 font-display font-bold text-sm text-primary">#{order.id}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-col"><span className="text-[9px] font-bold text-slate-400 uppercase">{order.startDate}</span><span className="text-[10px] font-bold text-slate-900 uppercase">{order.endDate}</span></div>
-                  </TableCell>
-                  <TableCell className="text-center font-display font-bold text-xs">
-                    ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </TableCell>
-                  <TableCell className="text-sm font-bold text-[#001F3D] uppercase">{order.customerCode || order.customer}</TableCell>
-                  <TableCell className="text-[10px] font-bold text-slate-700 uppercase">{order.owner}</TableCell>
-                  <TableCell className="text-center">
-                    <Badge className={cn("px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest border", getStatusStyles(order.status, (order as any).approvalStatus))}>
-                      {(order as any).approvalStatus === 'PENDING' ? 'PENDING APPROVAL' : order.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right pr-10">
-                    <DropdownMenu modal={false} onOpenChange={(open) => !open && erpRecoveryProtocol()}>
-                      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-56 p-1 border-slate-100 shadow-2xl rounded-none">
-                        <DropdownMenuItem onSelect={() => setViewOrderId(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-4 w-4" /> View Details</DropdownMenuItem>
-                        {(order as any).approvalStatus === 'PENDING' && isMasterAdmin && (
-                          <>
-                            <DropdownMenuItem onSelect={() => handleApproveOrder(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-emerald-600"><CheckCircle2 className="h-4 w-4" /> Approve Order</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => { setRejectionTargetId(order.id); setRejectionModalOpen(true); }} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-red-600"><XCircle className="h-4 w-4" /> Reject Order</DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                          </>
-                        )}
-                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => onNavigateToOrderDetails?.(order.id)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Edit2 className="h-4 w-4" /> Edit Node</DropdownMenuItem>}
-                        {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleOpenDelete(order)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> Delete Node</DropdownMenuItem>}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+        )}
+      </header>
+
+      <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-full">
+        <TabsContent value="ledger" className="m-0">
+          <Card className="overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white">
+            <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Filter className="h-4 w-4 text-primary" />
+                <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Master Execution Ledger</span>
+              </div>
+              <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">
+                {filteredOrders.length} active threads
+              </Badge>
+            </div>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-white border-b border-slate-100">
+                  <TableRow>
+                    <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
+                    <TableHead className="font-bold text-[10px] uppercase text-slate-400">Timeline</TableHead>
+                    <TableHead className="font-bold text-[10px] uppercase text-center w-32">Expense</TableHead>
+                    <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer Identity</TableHead>
+                    <TableHead className="font-bold text-[10px] uppercase text-slate-400">Owner</TableHead>
+                    <TableHead className="font-bold text-[10px] uppercase text-center w-40">Status</TableHead>
+                    <TableHead className="text-right px-10 w-20"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredOrders.map((order) => (
+                    <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group transition-colors">
+                      <TableCell className="px-10 font-display font-bold text-sm text-primary">#{order.id}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-col"><span className="text-[9px] font-bold text-slate-400 uppercase">{order.startDate}</span><span className="text-[10px] font-bold text-slate-900 uppercase">{order.endDate}</span></div>
+                      </TableCell>
+                      <TableCell className="text-center font-display font-bold text-xs">
+                        ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </TableCell>
+                      <TableCell className="text-sm font-bold text-[#001F3D] uppercase">{order.customerCode || order.customer}</TableCell>
+                      <TableCell className="text-[10px] font-bold text-slate-700 uppercase">{order.owner}</TableCell>
+                      <TableCell className="text-center">
+                        <Badge className={cn("px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest border", getStatusStyles(order.status, (order as any).approvalStatus))}>
+                          {(order as any).approvalStatus === 'PENDING' ? 'PENDING APPROVAL' : order.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right pr-10">
+                        <DropdownMenu modal={false} onOpenChange={(open) => !open && erpRecoveryProtocol()}>
+                          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56 p-1 border-slate-100 shadow-2xl rounded-none">
+                            <DropdownMenuItem onSelect={() => setViewOrderId(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-4 w-4" /> View Details</DropdownMenuItem>
+                            {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => onNavigateToOrderDetails?.(order.id)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Edit2 className="h-4 w-4" /> Edit Node</DropdownMenuItem>}
+                            {!isLedgerReadOnly && <DropdownMenuItem onSelect={() => handleOpenDelete(order)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> Delete Node</DropdownMenuItem>}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {filteredOrders.length === 0 && (
+                    <TableRow><TableCell colSpan={7} className="h-96 text-center opacity-30 uppercase font-black text-xs tracking-widest">No active production threads</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="approvals" className="m-0 space-y-8 animate-in slide-in-from-top-4 duration-500">
+           <Card className="overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white">
+              <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
+                 <div className="flex items-center gap-4">
+                    <div className="p-3 bg-red-600 rounded-xl text-white shadow-lg"><UserCheck className="h-6 w-6" /></div>
+                    <div>
+                       <h3 className="text-xl font-display font-black text-[#001F3D] uppercase">Direct WO Approvals</h3>
+                       <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Stand-alone production nodes awaiting Admin authorization.</p>
+                    </div>
+                 </div>
+                 <div className="flex bg-white p-1 rounded-xl border border-slate-200 shadow-inner">
+                    {['PENDING', 'APPROVED', 'REJECTED'].map(s => (
+                      <button key={s} onClick={() => setApprovalStatusFilter(s)} className={cn("px-6 h-9 rounded-lg font-black text-[9px] uppercase transition-all", approvalStatusFilter === s ? "bg-[#001F3D] text-white shadow-lg" : "text-slate-400 hover:bg-slate-50")}>{s}</button>
+                    ))}
+                 </div>
+              </div>
+              <div className="overflow-x-auto">
+                 <Table>
+                    <TableHeader className="bg-white border-b">
+                       <TableRow>
+                          <TableHead className="font-bold text-[9px] uppercase text-slate-400 py-6 px-10">Requested By</TableHead>
+                          <TableHead className="font-bold text-[9px] uppercase text-slate-400">Identity Account</TableHead>
+                          <TableHead className="font-bold text-[9px] uppercase text-slate-400">Timeline & Type</TableHead>
+                          <TableHead className="font-bold text-[9px] uppercase text-center">Budget (₹)</TableHead>
+                          <TableHead className="font-bold text-[9px] uppercase">Reason / Justification</TableHead>
+                          <TableHead className="text-right px-10 w-48">Decision Matrix</TableHead>
+                       </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                       {filteredRequests.map(req => (
+                         <TableRow key={req.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
+                            <TableCell className="px-10">
+                               <div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt}</span></div>
+                            </TableCell>
+                            <TableCell>
+                               <div className="flex flex-col"><span className="text-sm font-black text-primary uppercase">{req.customer}</span><span className="text-[9px] text-slate-400 font-bold uppercase mt-1">Code: {req.customerShortCode}</span></div>
+                            </TableCell>
+                            <TableCell>
+                               <div className="flex flex-col gap-1"><span className="text-[10px] font-black text-slate-700 uppercase">{req.typeOfWork}</span><span className="text-[9px] font-code text-slate-400">{req.startDate} — {req.endDate}</span></div>
+                            </TableCell>
+                            <TableCell className="text-center font-display font-black text-lg">₹ {parseFloat(req.allocatedBudget).toLocaleString('en-IN')}</TableCell>
+                            <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{req.justification}"</p></TableCell>
+                            <TableCell className="text-right px-10">
+                               {req.approvalStatus === 'PENDING' ? (
+                                 <div className="flex justify-end gap-3">
+                                    <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                    <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize</Button>
+                                 </div>
+                               ) : (
+                                 <div className="flex flex-col items-end gap-1">
+                                    <Badge className={cn("text-[8px] font-black uppercase px-3 py-1", req.approvalStatus === 'APPROVED' ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700")}>{req.approvalStatus}</Badge>
+                                    <span className="text-[8px] font-bold text-slate-400 uppercase mt-1">By: {req.approvedBy || req.rejectedBy}</span>
+                                    {req.rejectionReason && <p className="text-[7px] text-red-400 italic mt-1">"{req.rejectionReason}"</p>}
+                                 </div>
+                               )}
+                            </TableCell>
+                         </TableRow>
+                       ))}
+                       {filteredRequests.length === 0 && (
+                         <TableRow><TableCell colSpan={6} className="h-64 text-center opacity-30 uppercase font-black text-xs tracking-widest">Request Matrix Idle</TableCell></TableRow>
+                       )}
+                    </TableBody>
+                 </Table>
+              </div>
+           </Card>
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={!!viewOrderId} onOpenChange={(open) => !open && setViewOrderId(null)}>
         <DialogContent className="max-w-6xl h-[90vh] bg-white p-0 rounded-none overflow-hidden flex flex-col border-none shadow-2xl">
