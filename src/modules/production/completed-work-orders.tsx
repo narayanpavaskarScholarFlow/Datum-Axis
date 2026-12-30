@@ -5,7 +5,22 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import { Order, BillingRecord, SystemUser } from '@/lib/types';
 import { Input } from '@/components/ui/input';
-import { Search, History, MoreVertical, RotateCcw, AlertTriangle, ShieldCheck, X, FileText, CheckCircle2, DollarSign, Clock } from 'lucide-react';
+import { 
+  Search, 
+  History, 
+  MoreVertical, 
+  RotateCcw, 
+  AlertTriangle, 
+  ShieldCheck, 
+  X, 
+  FileText, 
+  CheckCircle2, 
+  DollarSign, 
+  Clock,
+  Eye,
+  XCircle,
+  Loader2
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { 
@@ -22,6 +37,7 @@ import {
   DropdownMenu, 
   DropdownMenuContent, 
   DropdownMenuItem, 
+  DropdownMenuSeparator, 
   DropdownMenuTrigger 
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
@@ -42,7 +58,7 @@ interface CompletedWorkOrdersProps {
 
 export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperations }: CompletedWorkOrdersProps) {
   const db = useFirestore();
-  const { auth, user: authUser } = useFirebase();
+  const { user: authUser } = useFirebase();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   
