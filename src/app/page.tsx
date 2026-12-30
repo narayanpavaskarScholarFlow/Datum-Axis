@@ -533,7 +533,7 @@ function IndustrialERPInternal() {
                 {currentView === 'users' && <UserManagement users={usersData || []} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} onNavigateToDetail={(id)=>{setSelectedDetailUserId(id); handleViewChange('user-detail');}} />}
                 {currentView === 'user-logs' && <UserLogs />}
                 {currentView === 'user-detail' && <UserDetailView userId={selectedDetailUserId} users={usersData || []} onBack={() => handleViewChange('users')} onSaveUser={handleSaveUser} onVerifyPortal={(n)=>{ handleViewChange('my-portal'); }} />}
-                {currentView === 'experience-studio' && <ExperienceStudio currentUser={currentUser} />}
+                {currentView === 'experience-studio' && <ExperienceStudio currentUser={currentUserData} />}
                 {currentView === 'settings' && <ProfileSettings currentUser={currentUserData.id} users={usersData || []} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} uiSettings={uiSettings} onUpdateUISettings={setUISettings} currentUserData={currentUserData} onNavigateToDetail={(id)=>{setSelectedDetailUserId(id); handleViewChange('user-detail');}} auditLogs={auditLogs || []} records={billing || []} />}
                 {currentView === 'smart-quote' && <SmartQuotingAssistant machines={machines || []} />}
                 {currentView === 'strategy-hub' && <LoanProjectHub />}
