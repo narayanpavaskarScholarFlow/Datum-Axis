@@ -449,7 +449,7 @@ export function ShopFloorOverview({ orders, reports, logs, machines, inventory, 
       <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-10 gap-3 px-1 pb-4 relative z-10 no-print">
         {[
           { label: 'SALES', icon: ShoppingCart },
-          { label: 'PURCHASE', icon: Box },
+          { label: 'PURCHASE', icon: Truck },
           { label: 'INVENTORY', icon: Box },
           { label: 'PRODUCTION', icon: Factory },
           { label: 'QUALITY', icon: ShieldCheck },
