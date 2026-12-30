@@ -111,7 +111,7 @@ export function ShopFloorOrders({
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
   const [activeMainTab, setActiveMainTab] = useState(initialMainTab);
   const [approvalStatusFilter, setApprovalStatusFilter] = useState('PENDING');
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingId, setProcessingId] = useState<string | null>(null);
   
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState(1);
@@ -124,8 +124,11 @@ export function ShopFloorOrders({
   const [rejectionNote, setRejectionNote] = useState('');
   const [rejectMode, setRejectMode] = useState<'NEW_WO' | 'REWORK'>('NEW_WO');
 
-  const currentUserNode = users.find(u => u.id === (authUser?.uid));
-  const isMasterAdmin = String(currentUserNode?.role || '').toUpperCase().includes('ADMIN') || currentUserNode?.id === 'admin-master-node';
+  const currentUserNode = useMemo(() => users.find(u => u.id === (authUser?.uid)), [users, authUser]);
+  const isMasterAdmin = useMemo(() => {
+    return String(currentUserNode?.role || '').toUpperCase().includes('ADMIN') || currentUserNode?.id === 'admin-master-node';
+  }, [currentUserNode]);
+  
   const isLedgerReadOnly = permissions['orders-ledger'] === 'read';
 
   // Requests Node Listener
@@ -145,7 +148,11 @@ export function ShopFloorOrders({
   const filteredRequests = useMemo(() => {
     return (allRequests || [])
       .filter(r => r.approvalStatus === approvalStatusFilter)
-      .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
+      .sort((a, b) => {
+         const timeA = a.requestedAt?.seconds ? a.requestedAt.seconds * 1000 : new Date(a.requestedAt || 0).getTime();
+         const timeB = b.requestedAt?.seconds ? b.requestedAt.seconds * 1000 : new Date(b.requestedAt || 0).getTime();
+         return timeB - timeA;
+      });
   }, [allRequests, approvalStatusFilter]);
 
   const filteredReworks = useMemo(() => {
@@ -173,49 +180,48 @@ export function ShopFloorOrders({
     return map;
   }, [billing]);
 
-  const handleApproveRequest = async (request: any) => {
-    if (!isMasterAdmin || isProcessing) return;
-    setIsProcessing(true);
+  const handleApproveDirectWO = async (req: any) => {
+    if (!isMasterAdmin || processingId) return;
+    setProcessingId(req.id);
+    
     try {
+      const budgetValue = Number(req.allocatedBudget ?? req.budget ?? 0);
+      const safeBudget = Number.isFinite(budgetValue) ? budgetValue : 0;
+      
       const result = await runTransaction(db, async (transaction) => {
         const typeCode = "GEN"; 
-        const customerShortCode = request.customerShortCode || request.customerCode || "CUS";
+        const customerShortCode = (req.customerShortCode || req.customerCode || "CUS").toUpperCase().substring(0, 3);
         const counterRef = doc(db, 'production_sequences', `${customerShortCode}_${typeCode}`);
         const counterDoc = await transaction.get(counterRef);
         
-        const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
+        const nextSerial = (counterDoc.exists() ? (counterDoc.data()?.current || 0) : 0) + 1;
         const finalId = `${customerShortCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}`;
 
         const orderToCreate: Order = {
           id: finalId,
-          customer: request.customer,
-          customerId: request.customerId,
+          customer: req.customer ?? '',
+          customerId: req.customerId ?? '',
           customerCode: customerShortCode,
-          typeOfWork: request.typeOfWork,
-          startDate: request.startDate,
-          endDate: request.endDate,
-          priority: request.priority,
+          typeOfWork: req.typeOfWork ?? 'GENERAL',
+          startDate: req.startDate ?? '',
+          endDate: req.endDate ?? '',
+          priority: req.priority ?? 'Medium',
           status: 'Planning',
-          owner: request.productionLead || 'Unassigned',
-          projectOwner: request.projectOwner || 'Not Assigned',
-          targetBudget: request.allocatedBudget || '0',
-          items: request.items || [],
+          owner: req.productionLead || req.owner || 'Unassigned',
+          projectOwner: req.projectOwner || 'Not Assigned',
+          targetBudget: safeBudget.toString(),
+          items: req.items ?? [],
           progress: 0,
           amountSpent: '₹ 0.00',
-          routing: []
+          routing: [],
+          taskHistory: []
         };
-        
-        (orderToCreate as any).isDirectWO = true;
-        (orderToCreate as any).approvalStatus = 'APPROVED';
-        (orderToCreate as any).justification = request.justification;
-        (orderToCreate as any).approvedBy = currentUserNode?.name;
-        (orderToCreate as any).approvedAt = serverTimestamp();
 
         transaction.set(doc(db, 'orders', finalId), orderToCreate);
         transaction.set(counterRef, { current: nextSerial }, { merge: true });
-        transaction.update(doc(db, 'work_order_requests', request.id), { 
+        transaction.update(doc(db, 'work_order_requests', req.id), { 
           approvalStatus: 'APPROVED', 
-          approvedBy: currentUserNode?.name,
+          approvedBy: currentUserNode?.name || 'Master Admin',
           approvedAt: serverTimestamp(),
           createdWorkOrderId: finalId
         });
@@ -229,32 +235,34 @@ export function ShopFloorOrders({
         module: 'Work Orders',
         action: 'APPROVE',
         recordId: result.id,
-        details: 'Direct Work Order request authorized and finalized.',
+        details: 'Direct Work Order request authorized.',
         severity: 'INFO'
       });
 
-      toast({ title: "Order Authorized", description: `Work Order #${result.id} is now active.` });
+      toast({ title: "Order Authorized", description: `WO #${result.id} is now active.` });
     } catch (err: any) {
-      toast({ variant: "destructive", title: "Approval Failed", description: err.message });
+      console.error('[APPROVE_DIRECT_WO_ERROR]', err);
+      toast({ variant: "destructive", title: "Action failed", description: err?.message || 'Authorization failed.' });
     } finally {
-      setIsProcessing(false);
+      setProcessingId(null);
       erpRecoveryProtocol();
     }
   };
 
   const handleApproveRework = async (order: Order) => {
-    if (!isMasterAdmin || isProcessing) return;
-    setIsProcessing(true);
+    if (!isMasterAdmin || processingId) return;
+    setProcessingId(order.id);
+    
     try {
       const orderRef = doc(db, 'orders', order.id);
-      const currentTasks = order.routing || [];
-      const reworkCount = order.reworkCount || 0;
+      const currentTasks = Array.isArray(order.routing) ? order.routing : [];
+      const reworkCount = Number(order.reworkCount) || 0;
       const cycleLabel = reworkCount === 0 ? "Original Run" : `Rework #${reworkCount}`;
       
       const historyEntry: TaskHistoryEntry = {
         cycleLabel,
         archivedAt: new Date().toISOString(),
-        approvedBy: currentUserNode?.name || 'Admin',
+        approvedBy: currentUserNode?.name || 'Master Admin',
         reworkReason: order.reworkReason || 'Authorized by Admin',
         tasks: currentTasks
       };
@@ -262,10 +270,10 @@ export function ShopFloorOrders({
       await updateDoc(orderRef, {
         status: 'REWORK',
         reworkApprovalStatus: 'APPROVED',
-        reworkApprovedBy: currentUserNode?.name,
+        reworkApprovedBy: currentUserNode?.name || 'Master Admin',
         reworkApprovedAt: serverTimestamp(),
-        reworkCount: (order.reworkCount || 0) + 1,
-        routing: [],
+        reworkCount: reworkCount + 1,
+        routing: [], // Reset active tasks for the new cycle
         progress: 0,
         taskHistory: arrayUnion(historyEntry),
         updatedAt: serverTimestamp()
@@ -281,32 +289,37 @@ export function ShopFloorOrders({
         severity: 'WARNING'
       });
 
-      toast({ title: "Rework Authorized", description: "Work Order moved back to active Work Orders." });
-    } catch (error: any) {
-      toast({ variant: "destructive", title: "Approval Failed", description: error.message });
+      toast({ title: "Rework Authorized", description: "Work Order moved back to active queue." });
+    } catch (err: any) {
+      console.error('[APPROVE_REWORK_ERROR]', err);
+      toast({ variant: "destructive", title: "Action failed", description: err?.message || 'Authorization failed.' });
     } finally {
-      setIsProcessing(false);
+      setProcessingId(null);
       erpRecoveryProtocol();
     }
   };
 
   const handleRejectOrder = async () => {
-    if (!isMasterAdmin || !rejectionTargetId || !rejectionNote || isProcessing) return;
-    setIsProcessing(true);
+    if (!isMasterAdmin || !rejectionTargetId || !rejectionNote || processingId) return;
+    setProcessingId(rejectionTargetId);
+    
     try {
       if (rejectMode === 'REWORK') {
         await updateDoc(doc(db, 'orders', rejectionTargetId), {
           reworkApprovalStatus: 'REJECTED',
           rejectionReason: rejectionNote,
+          reworkRejectedBy: currentUserNode?.name || 'Master Admin',
+          reworkRejectedAt: serverTimestamp(),
+          status: 'Completed', 
           updatedAt: serverTimestamp()
         });
       } else {
-        await setDoc(doc(db, 'work_order_requests', rejectionTargetId), {
+        await updateDoc(doc(db, 'work_order_requests', rejectionTargetId), {
           approvalStatus: 'REJECTED',
-          rejectedBy: currentUserNode?.name,
+          rejectedBy: currentUserNode?.name || 'Master Admin',
           rejectedAt: serverTimestamp(),
           rejectionReason: rejectionNote
-        }, { merge: true });
+        });
       }
 
       logUserActivity(db, {
@@ -315,16 +328,19 @@ export function ShopFloorOrders({
         module: 'Work Orders',
         action: 'REJECT',
         recordId: rejectionTargetId,
-        details: `Rejected ${rejectMode === 'REWORK' ? 'Rework' : 'Direct WO'} Request: ${rejectionNote}`,
+        details: `Rejected ${rejectMode === 'REWORK' ? 'Rework' : 'Direct WO'} Request.`,
         severity: 'WARNING'
       });
 
-      toast({ variant: "destructive", title: "Request Rejected" });
-    } finally {
-      setIsProcessing(false);
+      toast({ title: "Request Rejected" });
       setRejectionModalOpen(false); 
       setRejectionNote(''); 
       setRejectionTargetId(null);
+    } catch (err: any) {
+      console.error('[REJECT_REQUEST_ERROR]', err);
+      toast({ variant: "destructive", title: "Action failed", description: err?.message || 'Rejection failed.' });
+    } finally {
+      setProcessingId(null);
       erpRecoveryProtocol();
     }
   };
@@ -338,13 +354,13 @@ export function ShopFloorOrders({
   };
 
   const handleFinalDelete = async () => {
-    if (!recordToDelete || isProcessing) return;
+    if (!recordToDelete || processingId) return;
     if (recordToDelete.progress && recordToDelete.progress > 0) {
       toast({ variant: "destructive", title: "Protocol Blocked", description: "Active production yield detected." });
       return;
     }
 
-    setIsProcessing(true);
+    setProcessingId(recordToDelete.id);
     try {
       logUserActivity(db, {
         userName: currentUserNode?.name,
@@ -358,12 +374,12 @@ export function ShopFloorOrders({
         deletedData: recordToDelete
       });
 
-      deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
+      await deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
       toast({ title: "Node Purged" });
       setIsDeleteDialogOpen(false); 
       setRecordToDelete(null); 
     } finally {
-      setIsProcessing(false);
+      setProcessingId(null);
       erpRecoveryProtocol();
     }
   };
@@ -375,7 +391,7 @@ export function ShopFloorOrders({
     else toast({ variant: "destructive", title: "Authentication Failed" });
   };
 
-  const getStatusStyles = (status: Order['status'], approvalStatus?: string) => {
+  const getDocStatusStyles = (status: Order['status'], approvalStatus?: string) => {
     if (approvalStatus === 'PENDING') return "bg-amber-50 text-amber-600 border-amber-200 animate-pulse";
     if (approvalStatus === 'REJECTED') return "bg-red-50 text-red-600 border-red-200";
     switch (status) {
@@ -394,7 +410,6 @@ export function ShopFloorOrders({
     <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
       <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
         <div className="flex-1 w-full md:w-auto flex items-center gap-4">
-          {/* Refined Navigation Protocol: BACK button visible only on Ledger view */}
           {activeMainTab === 'ledger' && isMasterAdmin && (
              <Button 
                variant="ghost" 
@@ -405,7 +420,7 @@ export function ShopFloorOrders({
              </Button>
           )}
           
-          <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-fit">
+          <Tabs value={activeMainTab} onValueChange={(v: any) => setActiveMainTab(v)} className="w-fit">
             <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
               <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
                 Operational Ledger
@@ -440,8 +455,8 @@ export function ShopFloorOrders({
         )}
       </header>
 
-      <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-full">
-        <TabsContent value="ledger" className="m-0">
+      <div className="px-4">
+        {activeMainTab === 'ledger' ? (
           <Card className="overflow-hidden border-none shadow-2xl rounded-[2rem] bg-white">
             <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -478,7 +493,7 @@ export function ShopFloorOrders({
                       <TableCell className="text-sm font-bold text-[#001F3D] uppercase">{order.customerCode || order.customer}</TableCell>
                       <TableCell className="text-[10px] font-bold text-slate-700 uppercase">{order.owner}</TableCell>
                       <TableCell className="text-center">
-                        <Badge className={cn("px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest border", getStatusStyles(order.status, (order as any).approvalStatus))}>
+                        <Badge className={cn("px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest border", getDocStatusStyles(order.status, (order as any).approvalStatus))}>
                           {(order as any).approvalStatus === 'PENDING' ? 'PENDING APPROVAL' : order.status}
                         </Badge>
                       </TableCell>
@@ -498,10 +513,9 @@ export function ShopFloorOrders({
               </Table>
             </div>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="approvals" className="m-0 space-y-8 animate-in slide-in-from-top-4 duration-500">
-           <Card className="overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white">
+        ) : (
+          <div className="space-y-8 animate-in slide-in-from-top-4 duration-500">
+            <Card className="overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white">
               <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
                  <div className="flex items-center gap-4">
                     <div className="p-3 bg-red-600 rounded-xl text-white shadow-lg"><UserCheck className="h-6 w-6" /></div>
@@ -537,30 +551,34 @@ export function ShopFloorOrders({
                                 </TableRow>
                              </TableHeader>
                              <TableBody>
-                                {filteredRequests.map(req => (
-                                  <TableRow key={req.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
-                                     <TableCell className="px-10"><div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt?.toDate ? format(req.requestedAt.toDate(), 'dd.MM HH:mm') : '---'}</span></div></TableCell>
-                                     <TableCell><div className="flex flex-col"><span className="text-sm font-black text-primary uppercase">{req.customer}</span><span className="text-[9px] text-slate-400 font-bold uppercase mt-1">Type: {req.typeOfWork}</span></div></TableCell>
-                                     <TableCell className="text-center font-display font-black text-lg">₹ {parseFloat(req.allocatedBudget).toLocaleString('en-IN')}</TableCell>
-                                     <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{req.justification}"</p></TableCell>
-                                     <TableCell className="text-right px-10">
-                                        {req.approvalStatus === 'PENDING' ? (
-                                          <div className="flex justify-end gap-3">
-                                             <Button variant="outline" size="sm" disabled={isProcessing} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
-                                             <Button size="sm" disabled={isProcessing} className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}>
-                                               {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} 
-                                               Authorize
-                                             </Button>
-                                          </div>
-                                        ) : (
-                                          <div className="flex flex-col items-end gap-1">
-                                             <Badge className={cn("text-[8px] font-black uppercase px-3 py-1", req.approvalStatus === 'APPROVED' ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700")}>{req.approvalStatus}</Badge>
-                                             <span className="text-[8px] font-bold text-slate-400 uppercase mt-1">By: {req.approvedBy || req.rejectedBy}</span>
-                                          </div>
-                                        )}
-                                     </TableCell>
-                                  </TableRow>
-                                ))}
+                                {filteredRequests.map(req => {
+                                  const budgetVal = Number(req.allocatedBudget ?? req.budget ?? 0);
+                                  const safeBudget = Number.isFinite(budgetVal) ? budgetVal : 0;
+                                  return (
+                                    <TableRow key={req.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
+                                       <TableCell className="px-10"><div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt?.toDate ? format(req.requestedAt.toDate(), 'dd.MM HH:mm') : '---'}</span></div></TableCell>
+                                       <TableCell><div className="flex flex-col"><span className="text-sm font-black text-primary uppercase">{req.customer}</span><span className="text-[9px] text-slate-400 font-bold uppercase mt-1">Type: {req.typeOfWork}</span></div></TableCell>
+                                       <TableCell className="text-center font-display font-black text-lg">₹ {safeBudget.toLocaleString('en-IN')}</TableCell>
+                                       <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{req.justification}"</p></TableCell>
+                                       <TableCell className="text-right px-10">
+                                          {req.approvalStatus === 'PENDING' ? (
+                                            <div className="flex justify-end gap-3">
+                                               <Button variant="outline" size="sm" disabled={!!processingId} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                               <Button size="sm" disabled={!!processingId} className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveDirectWO(req)}>
+                                                 {processingId === req.id ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} 
+                                                 Authorize
+                                               </Button>
+                                            </div>
+                                          ) : (
+                                            <div className="flex flex-col items-end gap-1">
+                                               <Badge className={cn("text-[8px] font-black uppercase px-3 py-1", req.approvalStatus === 'APPROVED' ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700")}>{req.approvalStatus}</Badge>
+                                               <span className="text-[8px] font-bold text-slate-400 uppercase mt-1">By: {req.approvedBy || req.rejectedBy}</span>
+                                            </div>
+                                          )}
+                                       </TableCell>
+                                    </TableRow>
+                                  );
+                                })}
                                 {filteredRequests.length === 0 && <TableRow><TableCell colSpan={5} className="h-48 text-center opacity-30 uppercase font-black text-[10px]">No pending requests</TableCell></TableRow>}
                              </TableBody>
                           </Table>
@@ -588,9 +606,9 @@ export function ShopFloorOrders({
                                      <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{order.reworkReason}"</p></TableCell>
                                      <TableCell className="text-right px-10">
                                         <div className="flex justify-end gap-3">
-                                           <Button variant="outline" size="sm" disabled={isProcessing} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('REWORK'); setRejectionTargetId(order.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
-                                           <Button size="sm" disabled={isProcessing} className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRework(order)}>
-                                             {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} 
+                                           <Button variant="outline" size="sm" disabled={!!processingId} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('REWORK'); setRejectionTargetId(order.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                           <Button size="sm" disabled={!!processingId} className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRework(order)}>
+                                             {processingId === order.id ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} 
                                              Authorize Rework
                                            </Button>
                                         </div>
@@ -605,19 +623,20 @@ export function ShopFloorOrders({
                  </Tabs>
               </div>
            </Card>
-        </TabsContent>
-      </Tabs>
+          </div>
+        )}
+      </div>
 
-      <Dialog open={rejectionModalOpen} onOpenChange={(open) => { setRejectionModalOpen(open); if (!open) erpRecoveryProtocol(); }}>
+      <Dialog open={rejectionModalOpen} onOpenChange={(open) => { setRejectionModalOpen(open); if (!open) { setRejectionTargetId(null); setRejectionNote(''); erpRecoveryProtocol(); } }}>
         <DialogContent className="max-w-md bg-white p-10 rounded-none shadow-2xl border-none">
           <DialogHeader className="mb-6"><DialogTitle className="text-2xl font-display font-black text-red-600 uppercase">Rejection Protocol</DialogTitle></DialogHeader>
           <div className="space-y-6">
             <Label className="text-[10px] font-bold uppercase text-slate-400">Mandatory Technical Reason</Label>
             <Textarea placeholder="Explain the reason for rejection..." className="bg-slate-50 border-none rounded-none text-xs min-h-[120px]" value={rejectionNote} onChange={(e) => setRejectionNote(e.target.value)} />
             <div className="flex gap-4">
-              <Button variant="ghost" disabled={isProcessing} className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button>
-              <Button disabled={!rejectionNote || isProcessing} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>
-                {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject Node'}
+              <Button variant="ghost" disabled={!!processingId} className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button>
+              <Button disabled={!rejectionNote || !!processingId} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>
+                {processingId ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject Node'}
               </Button>
             </div>
           </div>
@@ -626,10 +645,10 @@ export function ShopFloorOrders({
 
       <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => {
         setIsDeleteDialogOpen(open);
-        if (!open) { setRecordToDelete(null); setDeleteStep(1); erpRecoveryProtocol(); }
+        if (!open) { setRecordToDelete(null); setDeleteStep(1); setPasswordAttempt(''); setShowDeletePassword(false); erpRecoveryProtocol(); }
       }}>
         <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
-           <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
+           <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-4 rounded-none shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
               {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
               <div>
                 <DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY AUTH'}</DialogTitle>
@@ -647,19 +666,19 @@ export function ShopFloorOrders({
                 </div>
               )}
               {deleteStep === 2 && (
-                <div className="space-y-6 animate-in slide-in-from-right-4 duration-500">
+                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
                    <Label className="text-[10px] font-bold uppercase text-slate-500">Security Key</Label>
                    <div className="relative">
                       <Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em]" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} autoComplete="new-password" />
                       <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                    </div>
-                   <Button className="w-full h-14 bg-slate-900 text-white rounded-none uppercase font-bold" onClick={handleVerifyPassword}>Authenticate Node</Button>
+                   <Button disabled={isVerifyingPassword} className="w-full h-14 bg-slate-900 text-white rounded-none uppercase font-bold" onClick={handleVerifyPassword}>Authenticate Node</Button>
                 </div>
               )}
               {deleteStep === 3 && (
                 <div className="text-center space-y-8 animate-in zoom-in-95 duration-500">
                    <p className="text-lg font-bold text-slate-900 uppercase">Confirm permanent destruction?</p>
-                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button><Button disabled={isProcessing} className="flex-1 bg-red-600 text-white h-12 uppercase font-black" onClick={handleFinalDelete}>{isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Destroy Thread'}</Button></div>
+                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button><Button disabled={!!processingId} className="flex-1 bg-red-600 text-white h-12 uppercase font-black" onClick={handleFinalDelete}>{processingId ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Destroy Thread'}</Button></div>
                 </div>
               )}
            </div>
