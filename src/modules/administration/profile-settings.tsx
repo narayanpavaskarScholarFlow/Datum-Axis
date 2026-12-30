@@ -98,10 +98,10 @@ import {
   ListFilter
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { SystemUser, PermissionLevel, UISettings, ViewType, NumberSeries, BillingTemplate, ActionPermissions, ACCESS_NODES, BillingRecord, AuditLog, DropdownOption } from '@/lib/types';
+import { SystemUser, PermissionLevel, UISettings, ViewType, NumberSeries, BillingTemplate, ActionPermissions, ACCESS_NODES, BillingRecord, AuditLog, DropdownOption, STAGE2_TABS } from '@/lib/types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { UserManagement } from '@/modules/administration/user-management';
 import placeholderImages from '@/app/lib/placeholder-images.json';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -221,8 +221,6 @@ const DROPDOWN_REGISTRY = [
     ]
   }
 ];
-
-const DEFAULT_ACTION_PERMISSIONS_STATE: ActionPermissions = { ...DEFAULT_ACTION_PERMISSIONS };
 
 interface ProfileSettingsProps {
   currentUser: string | null;
@@ -548,11 +546,6 @@ export function ProfileSettings({
   };
 
   const matrixCategories = Array.from(new Set(ACCESS_NODES.map(n => n.category)));
-
-  const filteredNodes = ACCESS_NODES.filter(n => 
-    n.label.toLowerCase().includes('') || 
-    n.id.toLowerCase().includes('')
-  );
 
   return (
     <div className="space-y-6 md:space-y-8 animate-in fade-in duration-1000 px-2 font-body overflow-x-hidden">
@@ -880,7 +873,7 @@ export function ProfileSettings({
 
                     <TabsContent value="stage2" className="m-0 space-y-6">
                        <Card className="p-6 bg-slate-50 dark:bg-slate-900 border-none rounded-[2rem] flex flex-col md:flex-row items-center gap-6 shadow-inner">
-                          <Label className="text-[10px] font-black uppercase text-slate-500 truncate tracking-widest">Select Main Module Node</Label>
+                          <Label className="text-[10px] font-black uppercase text-slate-50 truncate tracking-widest">Select Main Module Node</Label>
                           <Select value={selectedMatrixModuleId || ''} onValueChange={setSelectedMatrixModuleId}>
                             <SelectTrigger className="w-full md:w-64 h-11 bg-white dark:bg-card border-slate-200 rounded-xl font-bold uppercase text-[10px] tracking-widest shadow-sm">
                                <SelectValue placeholder="Identify Module..." />
@@ -1281,10 +1274,6 @@ export function ProfileSettings({
                                 <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-50 ml-1">Official Email</Label><Input className="h-12 bg-slate-50 border-none rounded-xl text-xs shadow-inner" value={localUI.erpEmail || ''} onChange={(e)=>updateLocalUIField('erpEmail', e.target.value)} /></div>
                                 <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-50 ml-1">Website URL</Label><Input className="h-12 bg-slate-50 border-none rounded-xl text-xs shadow-inner" value={localUI.erpWebsite || ''} onChange={(e)=>updateLocalUIField('erpWebsite', e.target.value)} /></div>
                              </div>
-                             <div className="space-y-3 pt-4">
-                                <Label className="text-[10px] font-bold uppercase text-slate-50 ml-1">Additional Company Information (Optional)</Label>
-                                <Textarea className="min-h-[100px] bg-slate-50 border-none rounded-2xl text-xs font-medium resize-none shadow-inner" value={localUI.erpAdditionalInfo || ''} onChange={(e)=>updateLocalUIField('erpAdditionalInfo', e.target.value)} placeholder="Enter certification details..." />
-                             </div>
                           </div>
 
                           <div className="space-y-8 pt-6 border-t">
@@ -1347,30 +1336,6 @@ export function ProfileSettings({
                                <label htmlFor="logo-upload" className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center cursor-pointer text-white text-[10px] font-black uppercase rounded-[2rem] gap-2"><Upload className="h-8 w-8" /> Replace Drawing</label>
                              </div>
                           </div>
-
-                          <div className="pt-10 border-t space-y-6">
-                             <h4 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.3em] flex items-center gap-2"><Eye className="h-3 w-3" /> Header Matrix Preview</h4>
-                             <Card className="p-6 bg-white border border-slate-100 shadow-2xl rounded-none scale-[0.85] origin-top-left -mx-10">
-                                <div className="flex justify-between items-start gap-4">
-                                   <div className="h-12 w-12 bg-slate-50 rounded-lg flex items-center justify-center p-1 border">
-                                      {localUI.brandLogo ? <img src={localUI.brandLogo} className="max-h-full max-w-full object-contain" alt="" /> : <Box className="h-4 w-4 text-slate-200" />}
-                                   </div>
-                                   <div className="flex-1 space-y-1">
-                                      <p className="text-[10px] font-black uppercase leading-none text-[#001F3D] truncate">{localUI.erpCompanyName || 'IDENTITY_NODE'}</p>
-                                      <p className="text-[6px] font-bold text-primary uppercase tracking-widest leading-none">{localUI.erpTagline || 'TAGLINE_PROTOCOL'}</p>
-                                      <div className="text-[5px] text-slate-400 font-bold uppercase leading-tight pt-1">
-                                         <p className="truncate">{localUI.erpAddress || 'L1'}</p>
-                                         <p className="truncate">{localUI.erpCity}, {localUI.erpState} {localUI.erpPinCode}</p>
-                                         <p className="text-slate-600 mt-1">GST: {localUI.erpGstNumber}</p>
-                                      </div>
-                                   </div>
-                                   <div className="text-right text-[5px] font-bold text-slate-300 uppercase space-y-0.5">
-                                      <p className="text-slate-600">{localUI.erpContactNumber}</p>
-                                      <p className="text-slate-600">{localUI.erpEmail}</p>
-                                   </div>
-                                </div>
-                             </Card>
-                          </div>
                        </div>
                     </div>
 
@@ -1399,157 +1364,6 @@ export function ProfileSettings({
           </div>
         </DialogContent>
       </Dialog>
-
-      <Dialog open={isTemplateModalOpen} onOpenChange={setIsTemplateModalOpen}>
-        <DialogContent className="max-w-4xl h-[90vh] bg-white border-none shadow-2xl rounded-[2.5rem] p-0 overflow-hidden flex flex-col">
-          <DialogHeader className="p-8 bg-slate-900 text-white flex flex-row items-center justify-between shrink-0">
-             <div className="flex items-center gap-6">
-                <div className="p-3 bg-primary rounded-xl text-slate-900 shadow-xl"><FileSignature className="h-8 w-8" /></div>
-                <div>
-                   <DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">Terms Matrix Editor</DialogTitle>
-                </div>
-             </div>
-             <button onClick={() => setIsTemplateModalOpen(false)} className="text-white hover:text-red-400"><X className="h-6 w-6" /></button>
-          </DialogHeader>
-          <ScrollArea className="flex-1 p-10">
-             <div className="max-w-3xl mx-auto space-y-10">
-                <div className="space-y-2">
-                   <Label className="text-[10px] font-bold uppercase text-slate-400">Template Name *</Label>
-                   <Input className="h-12 bg-slate-50 border-none rounded-xl font-bold uppercase" value={editingTemplate?.name || ''} onChange={(e) => setEditingTemplate(prev => ({ ...prev!, name: e.target.value }))} />
-                </div>
-                <div className="space-y-2">
-                   <Label className="text-[10px] font-bold uppercase text-slate-400">Content *</Label>
-                   <Textarea className="h-[400px] bg-slate-50 border-none rounded-2xl text-xs font-medium leading-relaxed resize-none p-6" value={editingTemplate?.content || ''} onChange={(e) => setEditingTemplate(prev => ({ ...prev!, content: e.target.value }))} />
-                </div>
-                <div className="flex items-center justify-between p-6 bg-slate-50 rounded-2xl border border-slate-100">
-                   <div className="space-y-1">
-                      <p className="text-[10px] font-black uppercase text-slate-900">Primary Default Node</p>
-                      <p className="text-[9px] font-medium text-slate-400">Automatically apply this template to new documents in this group.</p>
-                   </div>
-                   <Switch checked={editingTemplate?.isDefault || false} onCheckedChange={(v) => setEditingTemplate(prev => ({ ...prev!, isDefault: v }))} />
-                </div>
-             </div>
-          </ScrollArea>
-          <DialogFooter className="p-8 bg-slate-50 border-t flex justify-end gap-4 rounded-b-[2.5rem]">
-             <Button variant="ghost" disabled={isSavingTemplate} className="h-14 px-10 rounded-xl font-bold uppercase text-[10px]" onClick={() => setIsTemplateModalOpen(false)}>Discard</Button>
-             <Button disabled={isSavingTemplate} className="h-14 px-16 bg-[#001F3D] text-white rounded-xl font-bold uppercase text-[10px] shadow-xl flex gap-3" onClick={handleSaveTemplate}>
-                {isSavingTemplate ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                SAVE TERMS
-             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isSequenceModalOpen} onOpenChange={setIsSequenceModalOpen}>
-        <DialogContent className="max-w-xl bg-white border-none shadow-2xl rounded-[2.5rem] p-10">
-          <DialogHeader className="mb-8">
-            <div className="p-4 bg-primary/10 rounded-2xl w-fit mb-4">
-              <Hash className="h-8 w-8 text-primary" />
-            </div>
-            <DialogTitle className="text-3xl font-display font-black text-[#001F3D] uppercase tracking-tight">Sequence Protocol</DialogTitle>
-          </DialogHeader>
-
-          {sequenceFormData && (
-            <div className="space-y-8">
-              <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-bold uppercase text-slate-500 ml-1">Prefix</Label>
-                  <Input 
-                    placeholder="e.g. QT" 
-                    className="h-12 bg-slate-50 border-none rounded-xl font-black uppercase text-sm shadow-inner"
-                    value={sequenceFormData.prefix}
-                    onChange={(e) => setSequenceFormData({...sequenceFormData, prefix: e.target.value.toUpperCase()})}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-bold uppercase text-slate-500 ml-1">Number Padding</Label>
-                  <Input 
-                    type="number" 
-                    placeholder="3" 
-                    className="h-12 bg-slate-50 border-none rounded-xl font-bold text-sm shadow-inner"
-                    value={sequenceFormData.length}
-                    onChange={(e) => setSequenceFormData({...sequenceFormData, length: parseInt(e.target.value) || 3})}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-bold uppercase text-slate-500 ml-1">Starting Serial</Label>
-                  <Input 
-                    type="number" 
-                    placeholder="1" 
-                    className="h-12 bg-slate-50 border-none rounded-xl font-bold text-sm shadow-inner"
-                    value={sequenceFormData.startingNumber}
-                    onChange={(e) => setSequenceFormData({...sequenceFormData, startingNumber: parseInt(e.target.value) || 1})}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-bold uppercase text-slate-500 ml-1">Current Node</Label>
-                  <Input 
-                    readOnly
-                    className="h-12 bg-slate-100 border-none rounded-xl font-black font-code text-sm text-slate-400"
-                    value={sequenceFormData.currentNumber}
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-4 pt-4">
-                <Button variant="ghost" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setIsSequenceModalOpen(false)}>Abort</Button>
-                <Button className="flex-[2] h-14 bg-[#001F3D] text-white rounded-2xl font-black uppercase text-[10px] shadow-2xl" onClick={handleSaveSequence}>Save Protocol</Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isOptionFormOpen} onOpenChange={setIsOptionFormOpen}>
-        <DialogContent className="max-w-xl bg-white border-none shadow-2xl rounded-[2.5rem] p-10">
-          <DialogHeader className="mb-8">
-            <div className="p-4 bg-primary/10 rounded-2xl w-fit mb-4">
-              <PlusCircle className="h-8 w-8 text-primary" />
-            </div>
-            <DialogTitle className="text-3xl font-display font-black text-[#001F3D] uppercase tracking-tight">Dropdown Option</DialogTitle>
-          </DialogHeader>
-
-          {editingOption && (
-            <div className="space-y-8">
-               <div className="space-y-2">
-                  <Label className="text-[10px] font-bold uppercase text-slate-500">Option Label *</Label>
-                  <Input className="h-12 bg-slate-50 border-none rounded-xl font-bold uppercase" value={editingOption.label} onChange={(e) => setEditingOption({...editingOption, label: e.target.value})} />
-               </div>
-               <div className="space-y-2">
-                  <Label className="text-[10px] font-bold uppercase text-slate-500">Value Code (RW, MLD, etc.) *</Label>
-                  <Input className="h-12 bg-slate-50 border-none rounded-xl font-black font-code uppercase" value={editingOption.value} onChange={(e) => setEditingOption({...editingOption, value: e.target.value})} />
-               </div>
-               <div className="grid grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <Label className="text-[10px] font-bold uppercase text-slate-500">Display Order</Label>
-                    <Input type="number" className="h-12 bg-slate-50 border-none rounded-xl font-bold" value={editingOption.displayOrder} onChange={(e) => setEditingOption({...editingOption, displayOrder: parseInt(e.target.value) || 0})} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="text-[10px] font-bold uppercase text-slate-500">Status</Label>
-                    <Select value={editingOption.status} onValueChange={(v: any) => setEditingOption({...editingOption, status: v})}>
-                       <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl font-bold uppercase">
-                          <SelectValue />
-                       </SelectTrigger>
-                       <SelectContent className="rounded-xl">
-                          <SelectItem value="Active" className="text-[10px] font-bold uppercase py-2">ACTIVE</SelectItem>
-                          <SelectItem value="Inactive" className="text-[10px] font-bold uppercase py-2">INACTIVE</SelectItem>
-                       </SelectContent>
-                    </Select>
-                  </div>
-               </div>
-
-               <div className="flex gap-4 pt-4">
-                  <Button variant="ghost" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setIsOptionFormOpen(false)}>Abort</Button>
-                  <Button className="flex-[2] h-14 bg-[#001F3D] text-white rounded-2xl font-black uppercase text-[10px] shadow-2xl" onClick={handleSaveOption}>Save Option</Button>
-               </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
-
