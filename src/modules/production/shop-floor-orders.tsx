@@ -394,16 +394,17 @@ export function ShopFloorOrders({
     <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
       <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
         <div className="flex-1 w-full md:w-auto flex items-center gap-4">
+          {/* Refined Navigation Protocol: BACK button visible only on Ledger view */}
           {activeMainTab === 'ledger' && isMasterAdmin && (
-             <Button variant="ghost" className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl" onClick={() => setActiveMainTab('approvals')}>
-               WO APPROVALS <ArrowRight className="h-4 w-4" />
+             <Button 
+               variant="ghost" 
+               className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl transition-all" 
+               onClick={() => setActiveMainTab('approvals')}
+             >
+               <ArrowLeft className="h-4 w-4" /> BACK
              </Button>
           )}
-          {activeMainTab === 'approvals' && (
-             <Button variant="ghost" className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl" onClick={() => setActiveMainTab('ledger')}>
-               <ArrowLeft className="h-4 w-4" /> BACK TO LEDGER
-             </Button>
-          )}
+          
           <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-fit">
             <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
               <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
