@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo } from 'react';
@@ -32,6 +31,7 @@ import { useFirestore, useFirebase, updateDocumentNonBlocking } from '@/firebase
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { logUserActivity } from '@/firebase/audit-logs';
+import { format } from 'date-fns';
 
 interface CompletedWorkOrdersProps {
   orders: Order[];
@@ -330,4 +330,3 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
     </div>
   );
 }
-
