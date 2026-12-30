@@ -46,7 +46,9 @@ import {
   Eye,
   EyeOff,
   Hash,
-  RefreshCw
+  RefreshCw,
+  Sparkles,
+  Loader2
 } from 'lucide-react';
 import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel } from '@/lib/types';
 import { cn, generateShortCode, erpRecoveryProtocol } from '@/lib/utils';
@@ -79,6 +81,17 @@ import { Switch } from '@/components/ui/switch';
 import { useFirestore, deleteDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import { logUserActivity } from '@/firebase/audit-logs';
+
+const GST_STATE_CODES: Record<string, string> = {
+  "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand",
+  "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar",
+  "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram",
+  "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand",
+  "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "25": "Daman and Diu",
+  "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa",
+  "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman and Nicobar Islands",
+  "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh", "97": "Other Territory"
+};
 
 interface CustomerOrdersProps {
   customers: Customer[];
@@ -117,6 +130,7 @@ export function CustomerOrders({
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
+  const [isFetchingGst, setIsFetchingGst] = useState(false);
 
   const currentUserNode = useMemo(() => users.find(u => u.id === currentUser || u.username === currentUser || u.email === currentUser), [users, currentUser]);
 
@@ -167,11 +181,68 @@ export function CustomerOrders({
   const handleInputChange = (field: string, value: any) => {
     setNewIdentity(prev => {
       const updated = { ...prev, [field]: value };
+      
+      if (field === 'gstNumber') {
+        const gstin = value.toUpperCase().trim();
+        updated.gstNumber = gstin;
+        if (gstin.length === 15) {
+          updated.pan = gstin.substring(2, 12);
+          const stateCode = gstin.substring(0, 2);
+          updated.state = GST_STATE_CODES[stateCode] || prev.state;
+        }
+      }
+
       if (field === 'name' && !prev.shortCode) updated.shortCode = generateShortCode(value);
       if (field === 'address' && updated.shippingSameAsBilling) updated.shippingAddress = value;
       if (field === 'shippingSameAsBilling' && value === true) updated.shippingAddress = updated.address;
       return updated;
     });
+  };
+
+  const fetchGstDetails = async () => {
+    const gstin = newIdentity.gstNumber.toUpperCase().trim();
+    if (gstin.length !== 15) {
+      toast({ variant: "destructive", title: "Invalid GSTIN", description: "Protocol requires exactly 15 characters." });
+      return;
+    }
+
+    setIsFetchingGst(true);
+    try {
+      const response = await fetch(`/api/gst-lookup?gstin=${gstin}`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (data.configMissing) {
+          toast({ 
+            title: "Local Extraction Complete", 
+            description: "PAN & State auto-filled from GSTIN. Add GST_API_KEY in .env to fetch full legal name and address." 
+          });
+        } else {
+          throw new Error(data.error || 'Identity lookup failed.');
+        }
+        return;
+      }
+
+      setNewIdentity(prev => {
+        const name = data.legalName || prev.name;
+        const address = data.address || prev.address;
+        return {
+          ...prev,
+          name: name,
+          shortCode: generateShortCode(name),
+          address: address,
+          city: data.city || prev.city,
+          state: data.state || prev.state,
+          pincode: data.pincode || prev.pincode,
+          shippingAddress: prev.shippingSameAsBilling ? address : prev.shippingAddress
+        };
+      });
+      toast({ title: "Identity Synchronized", description: "Company metadata successfully mapped from GST node." });
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Lookup Failed", description: err.message });
+    } finally {
+      setIsFetchingGst(false);
+    }
   };
 
   const handleEditIdentity = (item: Customer) => {
@@ -430,7 +501,6 @@ export function CustomerOrders({
                    <DialogDescription className="text-[10px] font-bold uppercase text-slate-400 tracking-widest mt-1">Institutional Identity Profile Matrix</DialogDescription>
                 </div>
              </div>
-             <Button variant="ghost" size="icon" onClick={() => setIsAddIdentityOpen(false)} className="rounded-none"><X className="h-6 w-6" /></Button>
           </DialogHeader>
           <ScrollArea className="flex-1">
              <div className="p-10 space-y-12">
@@ -443,9 +513,28 @@ export function CustomerOrders({
                       </div>
                    </div>
                    
+                   <FormFieldRow label="GSTIN">
+                     <div className="relative group">
+                       <Input 
+                         placeholder="ENTER GSTIN NUMBER" 
+                         className="h-12 pr-32 bg-slate-50/50 border-slate-200 rounded-none font-bold uppercase text-xs focus-visible:ring-emerald-500/20"
+                         value={newIdentity.gstNumber}
+                         onChange={(e) => handleInputChange('gstNumber', e.target.value)}
+                       />
+                       <Button 
+                         disabled={isFetchingGst}
+                         className="absolute right-1 top-1 h-10 bg-[#001F3D] hover:bg-black text-white text-[10px] font-black uppercase rounded-none px-4 gap-2"
+                         onClick={fetchGstDetails}
+                       >
+                         {isFetchingGst ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                         FETCH
+                       </Button>
+                     </div>
+                   </FormFieldRow>
+
                    <div className="grid grid-cols-2 gap-6">
-                      <div className="space-y-2"><Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">GSTIN</Label><Input className="h-12 bg-slate-50 border-none rounded-none uppercase font-code text-xs" value={newIdentity.gstNumber} onChange={(e)=>handleInputChange('gstNumber', e.target.value)} /></div>
                       <div className="space-y-2"><Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">PAN Number</Label><Input className="h-12 bg-slate-50 border-none rounded-none uppercase font-code text-xs" value={newIdentity.pan} onChange={(e)=>handleInputChange('pan', e.target.value)} /></div>
+                      <div className="space-y-2"><Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">State</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold text-xs uppercase" value={newIdentity.state} onChange={(e)=>handleInputChange('state', e.target.value)} /></div>
                    </div>
 
                    <div className="grid grid-cols-2 gap-6">
@@ -515,7 +604,7 @@ export function CustomerOrders({
              </div>
           </ScrollArea>
           <DialogFooter className="p-8 bg-slate-50 border-t border-slate-100 flex justify-end gap-4 rounded-none">
-             <Button variant="ghost" disabled={isProcessing} className="h-14 px-10 rounded-none font-bold uppercase text-[10px] tracking-widest" onClick={()=>setIsAddIdentityOpen(false)}>Cancel</Button>
+             <Button variant="ghost" className="h-14 px-10 rounded-none font-bold uppercase text-[10px] tracking-widest" onClick={()=>setIsAddIdentityOpen(false)}>Cancel</Button>
              <Button disabled={isProcessing} className="h-14 px-16 bg-[#001F3D] text-white rounded-none font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleSaveIdentity}>
                 {isProcessing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save Customer
              </Button>
@@ -525,7 +614,7 @@ export function CustomerOrders({
 
       <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => {
         setIsDeleteDialogOpen(open);
-        if (!open) { setCustomerToDelete(null); setDeleteStep(1); erpRecoveryProtocol(); }
+        if (!open) { setCustomerToDelete(null); setDeleteStep(1); setPasswordAttempt(''); setShowDeletePassword(false); erpRecoveryProtocol(); }
       }}>
         <DialogContent className="max-w-md bg-white border-none shadow-2xl p-0 rounded-none overflow-hidden">
            <DialogHeader className={cn("p-8 text-white flex flex-row items-center gap-4 rounded-none shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
@@ -593,3 +682,4 @@ export function CustomerOrders({
     </div>
   );
 }
+
