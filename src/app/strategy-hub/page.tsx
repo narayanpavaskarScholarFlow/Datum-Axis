@@ -18,8 +18,7 @@ function StrategyHubInternal() {
   const [localUserToken, setLocalUserToken] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem('jayasimha_user');
-    if (stored) setLocalUserToken(stored);
+    // STABILITY PROTOCOL: Session strictly in-memory. Refresh forces gateway return.
   }, []);
 
   const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db]);
@@ -49,7 +48,6 @@ function StrategyHubInternal() {
     const INACTIVITY_LIMIT = 180000; // 3 minutes
 
     const handleInactivityLogout = () => {
-      localStorage.removeItem('jayasimha_user');
       setLocalUserToken(null);
       toast({
         title: "Session Expired",

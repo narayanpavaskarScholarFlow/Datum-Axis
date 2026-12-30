@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from 'react';
@@ -19,6 +20,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { SystemUser } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { getAuth, signInWithEmailAndPassword, setPersistence, inMemoryPersistence } from 'firebase/auth';
 
 interface LoginScreenProps {
   onLogin: (erpId: string) => void;
@@ -38,7 +40,7 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
     return () => setIsLoading(false);
   }, []);
 
-  const handleLogin = (e?: React.FormEvent) => {
+  const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setErrorMsg(null);
 
@@ -53,36 +55,49 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
     
     setIsLoading(true);
     
-    // Industrial Simulation Gateway Protocol
-    setTimeout(() => {
-      try {
-        const foundUser = users.find(u => 
-          (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
-          (u.name && u.name.toLowerCase() === username.toLowerCase()) || 
-          (u.email && u.email.toLowerCase() === username.toLowerCase()) ||
-          (u.id && u.id.toLowerCase() === username.toLowerCase())
-        );
-        
-        const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
-        const isSuperMasterAdmin = (username.toLowerCase() === 'super master admin' || username.toLowerCase() === 'superadmin') && password === 'superadmin123';
-        const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
+    try {
+      const auth = getAuth();
+      // Ensure session strictly wipes on refresh
+      await setPersistence(auth, inMemoryPersistence);
 
-        if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
-          let identityToken = foundUser ? foundUser.id : 'admin-master-node';
-          onLogin(identityToken);
-        } else {
-          throw new Error("Secure gateway rejected identity credentials. Integrity check failed.");
-        }
-      } catch (err: any) {
-        setErrorMsg(err.message);
-        toast({ 
-          variant: "destructive", 
-          title: "Authentication Failed", 
-          description: err.message 
-        });
-        setIsLoading(false);
+      // 1. GATEWAY PROTOCOL: Check for Custom Identities (Admin/Master Nodes)
+      const foundUser = users.find(u => 
+        (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
+        (u.name && u.name.toLowerCase() === username.toLowerCase()) || 
+        (u.email && u.email.toLowerCase() === username.toLowerCase()) ||
+        (u.id && u.id.toLowerCase() === username.toLowerCase())
+      );
+      
+      const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
+      const isSuperMasterAdmin = (username.toLowerCase() === 'super master admin' || username.toLowerCase() === 'superadmin') && password === 'superadmin123';
+      const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
+
+      if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
+        const identityToken = foundUser ? foundUser.id : 'admin-master-node';
+        onLogin(identityToken);
+      } else if (username.includes('@')) {
+        // 2. GATEWAY PROTOCOL: Fallback to Firebase Auth Node if it follows email pattern
+        await signInWithEmailAndPassword(auth, username, password);
+        onLogin(username);
+      } else {
+        throw new Error("Secure gateway rejected identity credentials. Integrity check failed.");
       }
-    }, 800);
+    } catch (err: any) {
+      console.error("[AUTH_GATEWAY_FAILURE]", err);
+      const msg = err.code === 'auth/invalid-email' ? 'Invalid identity identifier format.' :
+                  err.code === 'auth/user-not-found' ? 'Identity not discovered in matrix.' :
+                  err.code === 'auth/wrong-password' ? 'Incorrect security key.' :
+                  err.message || 'Identity synchronization failed.';
+      setErrorMsg(msg);
+      toast({ 
+        variant: "destructive", 
+        title: "Authentication Failed", 
+        description: msg 
+      });
+    } finally {
+      // CRITICAL: Ensure loading state is reset even on protocol termination
+      setIsLoading(false);
+    }
   };
 
   const capabilities = [
@@ -97,8 +112,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
       
       {/* LEFT PANEL: HERO & BRANDING (55%) */}
       <div className="hidden lg:flex lg:w-[55%] bg-[#0B3B73] relative overflow-hidden flex-col p-16 justify-between border-r border-white/5">
-        
-        {/* NATIVE HTML5 VIDEO BACKGROUND */}
         <video 
           src="/videos/datum-bg.mp4"
           autoPlay
@@ -107,20 +120,12 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
           playsInline
           className="absolute inset-0 h-full w-full object-cover z-0"
         />
-
-        {/* GRADIENT OVERLAY */}
         <div className="absolute inset-0 z-1 bg-gradient-to-tr from-[#0B3B73]/90 via-[#0B3B73]/65 to-[#0B3B73]/40 pointer-events-none" />
-
-        {/* Technical CAD Grid Overlay */}
         <div className="absolute inset-0 opacity-10 pointer-events-none z-2" style={{ 
           backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
           backgroundSize: '40px 40px' 
         }} />
-        
-        {/* Signal Red Accent Stripe */}
         <div className="absolute top-0 right-0 w-32 h-full bg-[#E10600] opacity-10 -mr-16 transform skew-x-[-15deg] pointer-events-none z-2" />
-
-        {/* Top Branding Block */}
         <div className="relative z-10 flex items-center gap-4 animate-in slide-in-from-left duration-700">
            <div className="h-24 w-24 bg-white p-3 rounded-xl shadow-2xl flex items-center justify-center shrink-0">
               <Image 
@@ -138,8 +143,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
               <h3 className="text-[10px] text-white/40 font-bold uppercase tracking-[0.4em]">Enterprise Manufacturing Node</h3>
            </div>
         </div>
-
-        {/* Center Content: Headline & Vision */}
         <div className="relative z-10 max-w-xl animate-in slide-in-from-bottom duration-1000">
            <div className="h-1 w-12 bg-[#E10600] mb-8 rounded-full" />
            <h1 className="text-6xl font-display font-black text-white uppercase tracking-tighter leading-[0.9] mb-4">
@@ -149,7 +152,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
            <p className="text-xl text-white/60 font-medium tracking-tight mb-12">
              Powering Innovation with Precision.
            </p>
-
            <div className="grid grid-cols-2 gap-4">
              {capabilities.map((cap) => (
                <div key={cap} className="flex items-center gap-3 bg-white/5 border border-white/10 px-4 py-3 rounded-xl backdrop-blur-md">
@@ -159,8 +161,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
              ))}
            </div>
         </div>
-
-        {/* Footer Note */}
         <div className="relative z-10 flex items-center justify-between text-[10px] font-bold text-white/20 uppercase tracking-[0.4em]">
            <span>Bangalore, India</span>
            <span>ERP v2.4 Control Node</span>
@@ -169,24 +169,19 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
 
       {/* RIGHT PANEL: LOGIN WORKSPACE (45%) */}
       <div className="w-full lg:w-[45%] flex flex-col items-center justify-center p-8 md:p-20 bg-white relative">
-        
-        {/* Mobile Logo Fallback */}
         <div className="lg:hidden absolute top-10 left-10 flex items-center gap-4">
           <div className="h-10 w-10 bg-white p-1 rounded-lg border border-slate-100 shadow-xl">
              <Image src={brandLogo || "https://picsum.photos/seed/datum-axis-v3/100/100"} alt="Logo" width={40} height={40} className="object-contain" />
           </div>
           <span className="font-display font-black text-slate-900 text-sm tracking-tighter">DATUM AXIS</span>
         </div>
-
         <div className="w-full max-w-[400px] space-y-12 animate-in fade-in zoom-in-95 duration-700">
-          
           <div className="space-y-3">
              <h3 className="text-4xl font-display font-black text-[#0F2A4A] tracking-tighter uppercase leading-none">
                DATUM <span className="text-[#E10600]">AXIS</span>
              </h3>
              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Sign in to your ERP Workspace</p>
           </div>
-
           <form onSubmit={handleLogin} className="space-y-8">
             <div className="space-y-6">
               <div className="space-y-2.5">
@@ -202,7 +197,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300 group-focus-within:text-[#0F2A4A] transition-colors" />
                 </div>
               </div>
-
               <div className="space-y-2.5">
                 <Label className="text-[10px] font-black uppercase text-slate-500 tracking-[0.2em] ml-1">Security Key</Label>
                 <div className="relative group">
@@ -235,7 +229,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
                 </div>
               </div>
             </div>
-
             <div className="space-y-6">
               <Button 
                 type="submit"
@@ -248,7 +241,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
                   <>SIGN IN TO ERP <ChevronRight className="h-4 w-4" /></>
                 )}
               </Button>
-
               <div className="text-center">
                 <p className="text-[12px] text-slate-500 font-medium">
                   Don't have an account? <button type="button" className="text-[#0B3B73] font-bold hover:underline ml-1">Sign Up</button>
@@ -256,7 +248,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
               </div>
             </div>
           </form>
-
           <div className="flex items-center justify-center gap-10 opacity-30 text-slate-400 pt-8 border-t border-slate-100">
              <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4" />

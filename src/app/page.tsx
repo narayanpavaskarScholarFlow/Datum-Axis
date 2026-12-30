@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -160,13 +161,12 @@ function IndustrialERPInternal() {
   const [prefilledWorkOrder, setPrefilledWorkOrder] = useState<any>(null);
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
 
-  // Local state to track login across re-renders within a single session
+  // Local state to track login in memory - Wipes on refresh to show login screen
   const [localUserToken, setLocalUserToken] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
-    const stored = localStorage.getItem('jayasimha_user');
-    if (stored) setLocalUserToken(stored);
+    // STABILITY PROTOCOL: Refresh clears memory state, forcing re-authentication at the gateway
   }, []);
 
   const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db]);
@@ -179,7 +179,7 @@ function IndustrialERPInternal() {
       if (match && match.status !== 'suspended') return match;
     }
     
-    // Priority 2: Local Session Fallback (Reverting breaking change)
+    // Priority 2: In-Memory Token Fallback
     if (localUserToken && usersData) {
       const match = usersData.find(u => u.id === localUserToken || u.username === localUserToken || u.email === localUserToken);
       if (match && match.status !== 'suspended') return match;
@@ -208,7 +208,6 @@ function IndustrialERPInternal() {
       });
 
       if (auth) auth.signOut();
-      localStorage.removeItem('jayasimha_user');
       setLocalUserToken(null);
       toast({
         title: "Session Expired",
@@ -325,7 +324,6 @@ function IndustrialERPInternal() {
     });
 
     if (auth) auth.signOut();
-    localStorage.removeItem('jayasimha_user');
     setLocalUserToken(null);
   }, [auth, db, currentUserData]);
 
@@ -419,7 +417,6 @@ function IndustrialERPInternal() {
       <>
         <LoginScreen 
           onLogin={(idToken) => { 
-            localStorage.setItem('jayasimha_user', idToken); 
             setLocalUserToken(idToken);
             if (auth) initiateAnonymousSignIn(auth); 
             
