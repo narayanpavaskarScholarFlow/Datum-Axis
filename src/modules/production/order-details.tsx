@@ -110,6 +110,13 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
   const [justification, setJustification] = useState("");
   const [isCommitting, setIsCommitting] = useState(false);
 
+  // IDENTITY HUB
+  const currentUserNode = useMemo(() => staff.find(u => u.id === (authUser?.uid)), [staff, authUser]);
+  const isMasterAdmin = useMemo(() => {
+    if (!currentUserNode) return false;
+    return String(currentUserNode.role || '').toUpperCase().includes('ADMIN') || currentUserNode.id === 'admin-master-node';
+  }, [currentUserNode]);
+
   // DROPDOWN MASTER INTEGRATION
   const typeOfWorkQuery = useMemoFirebase(() => collection(db, 'dropdown_options'), [db]);
   const { data: dbOptions } = useCollection<DropdownOption>(typeOfWorkQuery);
@@ -264,8 +271,6 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
     }
 
     setIsCommitting(true);
-    const currentUserNode = staff.find(u => u.id === (authUser?.uid));
-    const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
 
     try {
       const formatDate = (isoStr: string) => {
