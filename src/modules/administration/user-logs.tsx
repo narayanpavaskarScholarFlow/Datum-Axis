@@ -59,9 +59,9 @@ export function UserLogs() {
     let date: Date;
     
     // Handle Firestore Timestamp objects
-    if (typeof ts.toDate === 'function') {
+    if (ts && typeof ts.toDate === 'function') {
       date = ts.toDate();
-    } else if (ts?.seconds !== undefined) {
+    } else if (ts && ts.seconds !== undefined) {
       date = new Date(ts.seconds * 1000);
     } else {
       date = new Date(ts);
@@ -174,7 +174,7 @@ export function UserLogs() {
                 <TableHead className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 w-48">Timestamp Node</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-slate-400 w-48">Personnel</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-slate-400 w-48">Action / Module</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-slate-400 text-center w-32">Severity</TableHead>
+                <TableHead className="text-[10px] font-black uppercase text-center w-32">Severity</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-slate-400">Technical Details</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-slate-400 text-right px-8 w-32">Record ID</TableHead>
               </TableRow>

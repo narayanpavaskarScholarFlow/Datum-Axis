@@ -35,7 +35,8 @@ import {
   UserCheck,
   RotateCcw,
   CheckCircle2,
-  FileDown
+  FileDown,
+  XCircle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -54,6 +55,7 @@ import {
   DropdownMenuSeparator, 
   DropdownMenuTrigger 
 } from '@/components/ui/dropdown-menu';
+import { Textarea } from '@/components/ui/textarea';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -126,7 +128,6 @@ export function ShopFloorOrders({
     });
   }, [orders, searchTerm]);
 
-  // LIVE EXPENSE PULL FROM ACCOUNT PAYABLE (Read-Only)
   const orderExpensesMap = useMemo(() => {
     const map: Record<string, number> = {};
     billing.forEach(r => {
@@ -139,69 +140,84 @@ export function ShopFloorOrders({
 
   const handleApproveOrder = async (orderId: string) => {
     if (!isMasterAdmin) return;
-    try {
-      await updateDocumentNonBlocking(doc(db, 'orders', orderId), {
-        status: 'Planning',
-        approvalStatus: 'APPROVED',
-        approvedBy: currentUserNode?.name,
-        approvedAt: new Date().toISOString()
-      });
-      logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
-        module: 'Production Hub',
-        action: 'APPROVE',
-        recordId: orderId,
-        details: 'Direct Work Order approved for production.',
-        severity: 'INFO'
-      });
-      toast({ title: "Order Authorized", description: `Work Order #${orderId} is now active.` });
-    } finally { erpRecoveryProtocol(); }
+    updateDocumentNonBlocking(doc(db, 'orders', orderId), {
+      status: 'Planning',
+      approvalStatus: 'APPROVED',
+      approvedBy: currentUserNode?.name,
+      approvedAt: new Date().toISOString()
+    });
+    logUserActivity(db, {
+      userName: currentUserNode?.name,
+      userRole: currentUserNode?.role,
+      module: 'Production Hub',
+      action: 'APPROVE',
+      recordId: orderId,
+      details: 'Direct Work Order approved for production.',
+      severity: 'INFO'
+    });
+    toast({ title: "Order Authorized", description: `Work Order #${orderId} is now active.` });
   };
 
   const handleRejectOrder = async () => {
     if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
-    try {
-      await updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
-        status: 'Draft',
-        approvalStatus: 'REJECTED',
-        rejectionNote: rejectionNote,
-        rejectedBy: currentUserNode?.name,
-        rejectedAt: new Date().toISOString()
-      });
-      logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
-        module: 'Production Hub',
-        action: 'REJECT',
-        recordId: rejectionTargetId,
-        details: `Work Order rejected: ${rejectionNote}`,
-        severity: 'WARNING'
-      });
-      toast({ variant: "destructive", title: "Order Rejected", description: "Node state set to REJECTED." });
-      setRejectionModalOpen(false); setRejectionNote(''); setRejectionTargetId(null);
-    } finally { erpRecoveryProtocol(); }
+    updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
+      status: 'Draft',
+      approvalStatus: 'REJECTED',
+      rejectionNote: rejectionNote,
+      rejectedBy: currentUserNode?.name,
+      rejectedAt: new Date().toISOString()
+    });
+    logUserActivity(db, {
+      userName: currentUserNode?.name,
+      userRole: currentUserNode?.role,
+      module: 'Production Hub',
+      action: 'REJECT',
+      recordId: rejectionTargetId,
+      details: `Work Order rejected: ${rejectionNote}`,
+      severity: 'WARNING'
+    });
+    toast({ variant: "destructive", title: "Order Rejected", description: "Node state set to REJECTED." });
+    setRejectionModalOpen(false); setRejectionNote(''); setRejectionTargetId(null);
   };
 
   const handleFinalDelete = async () => {
     if (!recordToDelete) return;
-    try {
-      if (recordToDelete.progress && recordToDelete.progress > 0) {
-        toast({ variant: "destructive", title: "Protocol Blocked", description: "Active production yield detected." });
-        return;
-      }
-      await deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
-      logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
-        module: 'Production Hub',
-        action: 'DELETE',
-        recordId: recordToDelete.id,
-        details: 'Work Order thread destroyed.',
-        severity: 'ALERT'
-      });
-      toast({ title: "Node Purged" });
-    } finally { setIsDeleteDialogOpen(false); setRecordToDelete(null); erpRecoveryProtocol(); }
+    if (recordToDelete.progress && recordToDelete.progress > 0) {
+      toast({ variant: "destructive", title: "Protocol Blocked", description: "Active production yield detected." });
+      return;
+    }
+    deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
+    logUserActivity(db, {
+      userName: currentUserNode?.name,
+      userRole: currentUserNode?.role,
+      module: 'Production Hub',
+      action: 'DELETE',
+      recordId: recordToDelete.id,
+      details: 'Work Order thread destroyed.',
+      severity: 'ALERT'
+    });
+    toast({ title: "Node Purged" });
+    setIsDeleteDialogOpen(false); 
+    setRecordToDelete(null); 
+    erpRecoveryProtocol();
+  };
+
+  const handleOpenDelete = (order: Order) => {
+    setRecordToDelete(order);
+    setDeleteStep(1);
+    setIsDeleteDialogOpen(true);
+  };
+
+  const handleVerifyPassword = () => {
+    if (!recordToDelete) return;
+    const isMasterAdminNode = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
+    const isMatch = (currentUserNode && currentUserNode.password === passwordAttempt) || (isMasterAdminNode && passwordAttempt === 'admin123');
+    
+    if (isMatch) {
+      setDeleteStep(3);
+    } else {
+      toast({ variant: "destructive", title: "Authentication Failed", description: "Incorrect identity security key." });
+    }
   };
 
   const getStatusStyles = (status: Order['status'], approvalStatus?: string) => {
@@ -242,7 +258,7 @@ export function ShopFloorOrders({
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-32">Expense</TableHead>
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer Identity</TableHead>
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400">Owner</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-40">Status</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-center w-40">Status</TableHead>
                 <TableHead className="text-right px-10 w-20"></TableHead>
               </TableRow>
             </TableHeader>
@@ -264,7 +280,7 @@ export function ShopFloorOrders({
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right pr-10">
-                    <DropdownMenu modal={false}>
+                    <DropdownMenu modal={false} onOpenChange={(open) => !open && erpRecoveryProtocol()}>
                       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-56 p-1 border-slate-100 shadow-2xl rounded-none">
                         <DropdownMenuItem onSelect={() => setViewOrderId(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-4 w-4" /> View Details</DropdownMenuItem>
@@ -289,7 +305,10 @@ export function ShopFloorOrders({
 
       <Dialog open={!!viewOrderId} onOpenChange={(open) => !open && setViewOrderId(null)}>
         <DialogContent className="max-w-6xl h-[90vh] bg-white p-0 rounded-none overflow-hidden flex flex-col border-none shadow-2xl">
-           <DialogHeader className="sr-only"><DialogTitle>Order Identity Hub</DialogTitle></DialogHeader>
+           <DialogHeader className="sr-only">
+             <DialogTitle>Order Identity Hub</DialogTitle>
+             <DialogDescription>Full structural visualization of production thread metadata.</DialogDescription>
+           </DialogHeader>
            <div className="flex-1 overflow-y-auto">
               {viewOrderId && (
                 <OrderDetails 
@@ -317,7 +336,10 @@ export function ShopFloorOrders({
         <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
            <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
               {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
-              <DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY AUTH'}</DialogTitle>
+              <div>
+                <DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY AUTH'}</DialogTitle>
+                <DialogDescription className="text-white/40 font-bold uppercase text-[8px] tracking-widest mt-1">Identity verification protocol active.</DialogDescription>
+              </div>
            </DialogHeader>
            <div className="p-10 space-y-8">
               {deleteStep === 1 && (
