@@ -453,11 +453,12 @@ export function ProfileSettings({
       
       toast({ title: "Template Matrix Synchronized", description: "Institutional boilerplate persisted." });
       setIsTemplateModalOpen(false);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Terms Master Persistence Error:', err);
-      toast({ variant: "destructive", title: "Persistence Failure", description: "Check network node connection." });
+      alert('Persistence Failure: ' + (err.message || 'Check network node connection.'));
     } finally {
       setIsSavingTemplate(false);
+      erpRecoveryProtocol();
     }
   };
 
@@ -501,7 +502,7 @@ export function ProfileSettings({
   };
 
   const handleOpenSequenceEdit = (typeId: string) => {
-    const currentFY = "FY26-27";
+    const currentFY = getFinancialYear();
     const seriesKey = `${typeId}_${currentFY}`;
     const series = localUI.numberSeries?.[seriesKey] || { 
       ...DEFAULT_NUMBER_SERIES, 
@@ -514,7 +515,7 @@ export function ProfileSettings({
 
   const handleSaveSequence = () => {
     if (!editingSequenceType || !sequenceFormData) return;
-    const currentFY = "FY26-27";
+    const currentFY = getFinancialYear();
     const seriesKey = `${editingSequenceType}_${currentFY}`;
     const updatedSeries = { ...localUI.numberSeries, [seriesKey]: sequenceFormData };
     updateLocalUIField('numberSeries', updatedSeries);
@@ -1023,7 +1024,7 @@ export function ProfileSettings({
                       </TableHeader>
                       <TableBody>
                         {DOCUMENT_NUMBERING_TYPES.map(type => {
-                          const currentFY = "FY26-27";
+                          const currentFY = getFinancialYear();
                           const seriesKey = `${type.id}_${currentFY}`;
                           const series = localUI.numberSeries?.[seriesKey] || { ...DEFAULT_NUMBER_SERIES, prefix: type.prefix };
                           
@@ -1176,7 +1177,7 @@ export function ProfileSettings({
                      </div>
                      <Button 
                        disabled={!selDropdownField} 
-                       onClick={() => { setEditingOption({ label: '', value: '', status: 'Active', displayOrder: filteredOptions.length + 1 }); setIsOptionFormOpen(true); }}
+                       onClick={() => { setEditingOption({ label: '', value: '', status: 'Active', displayOrder: filteredOptions.length + 1 }); setIsOptionFormOpen(false); setIsOptionFormOpen(true); }}
                        className="h-12 px-8 bg-[#001F3D] text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl flex gap-3"
                      >
                         <Plus className="h-4 w-4" /> ADD OPTION
@@ -1352,16 +1353,146 @@ export function ProfileSettings({
         )}
       </Tabs>
 
-      <Dialog open={isConfirmOpen} onOpenChange={setIsConfirmOpen}>
+      {/* NEW TEMPLATE MODAL */}
+      <Dialog open={isTemplateModalOpen} onOpenChange={(open) => { setIsTemplateModalOpen(open); if (!open) erpRecoveryProtocol(); }}>
+        <DialogContent className="max-w-2xl bg-white border-none shadow-2xl rounded-[2.5rem] p-0 overflow-hidden flex flex-col max-h-[90vh]">
+          <DialogHeader className="p-8 bg-[#001F3D] text-white shrink-0">
+             <div className="flex items-center gap-4">
+                <div className="p-3 bg-white/10 rounded-xl">
+                   <FileSignature className="h-8 w-8 text-primary" />
+                </div>
+                <div>
+                   <DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">Terms Template Node</DialogTitle>
+                   <DialogDescription className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-1">Configure institutional boilerplate.</DialogDescription>
+                </div>
+             </div>
+          </DialogHeader>
+
+          <ScrollArea className="flex-1">
+             <div className="p-10 space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                   <div className="space-y-2">
+                      <Label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Template Name *</Label>
+                      <Input 
+                        placeholder="e.g. Standard Mould Sales" 
+                        className="h-12 bg-slate-50 border-none rounded-xl font-bold uppercase text-xs"
+                        value={editingTemplate?.name || ''}
+                        onChange={(e) => {
+                          const name = e.target.value;
+                          const code = name.trim().toUpperCase().replace(/\W+/g, '_').substring(0, 15);
+                          setEditingTemplate(prev => ({ ...prev, name, code }));
+                        }}
+                      />
+                   </div>
+                   <div className="space-y-2">
+                      <Label className="text-[10px] font-bold uppercase text-slate-400 ml-1">System Code</Label>
+                      <Input 
+                        placeholder="AUTO_GENERATED" 
+                        className="h-12 bg-slate-100 border-none rounded-xl font-code text-xs text-slate-400"
+                        value={editingTemplate?.code || ''}
+                        readOnly
+                      />
+                   </div>
+                </div>
+
+                <div className="space-y-2">
+                   <Label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Target Document Group *</Label>
+                   <Select 
+                     value={editingTemplate?.documentGroup || ''} 
+                     onValueChange={(v) => setEditingTemplate(prev => ({ ...prev, documentGroup: v }))}
+                   >
+                      <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl text-[10px] font-black uppercase shadow-inner">
+                         <SelectValue placeholder="Identify Document Type..." />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-xl shadow-2xl">
+                         {DOCUMENT_GROUPS.map(g => (
+                           <SelectItem key={g.id} value={g.id} className="text-[10px] font-bold uppercase py-3">{g.label}</SelectItem>
+                         ))}
+                      </SelectContent>
+                   </Select>
+                </div>
+
+                <div className="space-y-2">
+                   <Label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Terms & Conditions Content *</Label>
+                   <Textarea 
+                     placeholder="Type formal conditions node..." 
+                     className="min-h-[250px] bg-slate-50 border-none rounded-2xl text-xs font-medium leading-relaxed resize-none shadow-inner"
+                     value={editingTemplate?.content || ''}
+                     onChange={(e) => setEditingTemplate(prev => ({ ...prev, content: e.target.value }))}
+                   />
+                </div>
+
+                <div className="grid grid-cols-2 gap-6 pt-4 border-t">
+                   <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="text-[10px] font-bold uppercase text-slate-600">Active Node</span>
+                      <Switch 
+                        checked={editingTemplate?.isActive !== false} 
+                        onCheckedChange={(v) => setEditingTemplate(prev => ({ ...prev, isActive: v }))} 
+                      />
+                   </div>
+                   <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="text-[10px] font-bold uppercase text-slate-600">Set As Default</span>
+                      <Switch 
+                        checked={editingTemplate?.isDefault || false} 
+                        onCheckedChange={(v) => setEditingTemplate(prev => ({ ...prev, isDefault: v }))} 
+                      />
+                   </div>
+                </div>
+             </div>
+          </ScrollArea>
+
+          <DialogFooter className="p-8 bg-slate-50 border-t flex justify-end gap-4 shrink-0">
+             <Button variant="ghost" disabled={isSavingTemplate} className="h-14 px-10 rounded-2xl font-black uppercase text-[10px] text-slate-400" onClick={() => setIsTemplateModalOpen(false)}>Abort</Button>
+             <Button 
+               disabled={isSavingTemplate} 
+               className="h-14 px-16 bg-[#001F3D] text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl flex gap-3"
+               onClick={handleSaveTemplate}
+             >
+                {isSavingTemplate ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Sync Template
+             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isConfirmOpen} onOpenChange={(open) => { setIsConfirmOpen(open); if (!open) erpRecoveryProtocol(); }}>
         <DialogContent className="max-w-md bg-white border-none shadow-2xl rounded-3xl p-10">
           <DialogHeader className="mb-6">
             <div className="p-3 bg-emerald-50 rounded-xl w-fit mb-4 text-emerald-600"><ShieldCheck className="h-10 w-10" /></div>
             <DialogTitle className="text-2xl font-display font-black text-[#001F3D] uppercase">Authorize Changes</DialogTitle>
+            <DialogDescription className="text-xs font-medium text-slate-400">Commit new access matrix nodes for the selected personnel.</DialogDescription>
           </DialogHeader>
           <div className="flex gap-4">
             <Button variant="ghost" className="flex-1 rounded-xl h-12 uppercase font-bold text-[10px]" onClick={() => setIsConfirmOpen(false)}>Abort</Button>
             <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl h-12 uppercase font-bold text-[10px] shadow-lg" onClick={handleSaveMatrix}>Commit Changes</Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* SEQUENCE EDIT MODAL */}
+      <Dialog open={isSequenceModalOpen} onOpenChange={(open) => { setIsSequenceModalOpen(open); if (!open) erpRecoveryProtocol(); }}>
+        <DialogContent className="max-w-lg bg-white border-none shadow-2xl rounded-[2.5rem] p-10">
+           <DialogHeader className="mb-10">
+              <div className="p-4 bg-primary/10 rounded-2xl w-fit mb-4"><Hash className="h-8 w-8 text-primary" /></div>
+              <DialogTitle className="text-3xl font-display font-black text-[#001F3D] uppercase tracking-tight">Sequence Config</DialogTitle>
+              <DialogDescription className="text-[10px] font-bold uppercase text-slate-400 tracking-widest mt-1">Calibrate institutional numbering protocols.</DialogDescription>
+           </DialogHeader>
+           {sequenceFormData && (
+             <div className="space-y-8">
+                <div className="grid grid-cols-2 gap-6">
+                   <div className="space-y-2"><Label className="text-[10px] font-bold uppercase text-slate-400">Prefix</Label><Input className="h-12 bg-slate-50 border-none rounded-xl font-black uppercase text-center" value={sequenceFormData.prefix} onChange={(e) => setSequenceFormData({...sequenceFormData, prefix: e.target.value.toUpperCase()})} /></div>
+                   <div className="space-y-2"><Label className="text-[10px] font-bold uppercase text-slate-400">Digits</Label><Input type="number" className="h-12 bg-slate-50 border-none rounded-xl font-bold text-center" value={sequenceFormData.length} onChange={(e) => setSequenceFormData({...sequenceFormData, length: Number(e.target.value)})} /></div>
+                </div>
+                <div className="p-6 bg-slate-50 rounded-2xl border border-slate-100 flex flex-col items-center gap-2">
+                   <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Target Next Identifier</span>
+                   <span className="text-xl font-code font-black text-primary uppercase">{sequenceFormData.prefix} {(sequenceFormData.currentNumber + 1).toString().padStart(sequenceFormData.length, '0')} {getFinancialYear()}</span>
+                </div>
+                <div className="flex gap-4">
+                   <Button variant="ghost" className="flex-1 h-14 rounded-2xl uppercase font-bold text-[10px]" onClick={() => setIsSequenceModalOpen(false)}>Cancel</Button>
+                   <Button className="flex-1 bg-[#001F3D] text-white rounded-2xl h-14 font-bold uppercase text-[10px] shadow-xl" onClick={handleSaveSequence}>Save Protocol</Button>
+                </div>
+             </div>
+           )}
         </DialogContent>
       </Dialog>
     </div>
