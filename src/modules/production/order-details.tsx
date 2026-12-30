@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -31,7 +32,8 @@ import {
   Eye,
   UserCheck,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  ChevronRight
 } from 'lucide-react';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
 import { Customer, SystemUser as StaffMember, Order, UISettings, BillingRecord, BillingLineItem, DropdownOption } from '@/lib/types';
@@ -212,30 +214,47 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
   }, [isNew, customerCode, typeOfWork, db, mergedWorkTypes]);
 
   const handleQuotationSelection = (selectedQId: string) => {
+    // 1. Reset stale state for dependent fields
+    setCustomer("");
+    setCustomerId("");
+    setCustomerCode("");
+    setTargetBudget("");
+    setOrderItems([]);
+    setPoId("");
+    setPoNumber("");
+    setJustification("");
+
+    // 2. Process special node cases
     if (selectedQId === 'DIRECT_WO') {
       setQuotationId("DIRECT_WO");
-      setCustomer("");
-      setCustomerId("");
-      setCustomerCode("");
-      setTargetBudget("");
-      setOrderItems([]);
+      toast({ title: "Direct Protocol Node", description: "Quotation requirement bypassed." });
       return;
     }
-    if (selectedQId === 'MANUAL') {
-      setQuotationId(""); setCustomer(""); setCustomerId(""); setCustomerCode(""); setTargetBudget(""); setOrderItems([]);
+    
+    if (selectedQId === 'MANUAL' || !selectedQId) {
+      setQuotationId("");
       return;
     }
+
+    // 3. Strict binding to selected quotation node
     const q = quotationsList.find(x => x.id === selectedQId || x.number === selectedQId);
     if (q) {
       setQuotationId(q.id);
       setCustomer(q.customerName);
       setCustomerId(q.customerId);
+      
       const custRecord = customers.find(c => c.id === q.customerId || c.name === q.customerName);
       if (custRecord) setCustomerCode(custRecord.shortCode || "");
+      
+      // Calculate budget: 50% of the selected Quotation's pre-GST subtotal
       const taxableBase = q.taxableValue || q.subTotal || 0;
       setTargetBudget((taxableBase * 0.5).toFixed(2));
       setOrderItems(q.items || []);
-      toast({ title: "Matrix Synchronized", description: `Quotation #${q.number} linked.` });
+      
+      toast({ 
+        title: "Matrix Synchronized", 
+        description: `Quotation #${q.number} linked. Identity and yield nodes mapped.` 
+      });
     }
   };
 
@@ -487,8 +506,11 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                   <div className="space-y-2">
                     {orderItems.map((item, idx) => (
                       <div key={idx} className="flex justify-between items-center py-2 border-b border-white/5">
-                        <span className="text-[10px] font-bold text-white/60 uppercase truncate pr-4">{item.description}</span>
-                        <span className="text-[10px] font-bold text-primary">{item.qty} {item.unit}</span>
+                        <div className="flex items-center gap-3 overflow-hidden">
+                           <span className="text-[10px] font-bold text-white/20">{(idx + 1).toString().padStart(2, '0')}</span>
+                           <span className="text-[10px] font-bold text-white/60 uppercase truncate pr-2">{item.description}</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-primary shrink-0">₹ {item.price?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                       </div>
                     ))}
                     {orderItems.length === 0 && <p className="text-[9px] text-white/20 font-bold uppercase italic text-center py-4">No Items Attached</p>}
