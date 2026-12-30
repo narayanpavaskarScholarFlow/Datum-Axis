@@ -42,6 +42,7 @@ import { Progress } from '@/components/ui/progress';
 import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
 import { useFirestore } from '@/firebase';
 import { logUserActivity } from '@/firebase/audit-logs';
+import { doc } from 'firebase/firestore';
 
 interface ProductionPlannerProps {
   batches: ProductionBatch[];
@@ -535,13 +536,13 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
             </div>
             <div className="flex gap-3">
               <Button variant="ghost" className="h-11 px-6 rounded-xl font-bold uppercase tracking-widest text-[10px] text-slate-400" onClick={() => setIsAddOpen(false)}>Abort</Button>
-              <Button className="h-11 px-10 bg-[#001F3D] hover:bg-black text-white rounded-xl font-bold uppercase tracking-widest text-[10px] shadow-xl flex gap-3 group" onClick={handleSave}>
+              <Button className="h-11 px-10 bg-[#001F3D] hover:bg-[#002d4f] text-white rounded-xl font-bold uppercase tracking-widest text-[10px] shadow-xl flex gap-3 group" onClick={handleSave}>
                 {editingBatch ? 'Update Protocol' : 'Commit to Matrix'}
                 <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Button>
             </div>
           </div>
-        </div>
+        </DialogContent>
       </Dialog>
 
       <DeleteConfirmModal 
