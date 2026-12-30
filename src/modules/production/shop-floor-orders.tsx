@@ -4,7 +4,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel } from '@/lib/types';
+import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel, DropdownOption } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -160,18 +160,19 @@ export function ShopFloorOrders({
     if (!isMasterAdmin) return;
     try {
       const result = await runTransaction(db, async (transaction) => {
-        const typeCode = "GEN"; // Default for direct WOs, can be refined based on type
-        const counterRef = doc(db, 'production_sequences', `${request.customerShortCode}_${typeCode}`);
+        const typeCode = "GEN"; 
+        const customerShortCode = request.customerShortCode || request.customerCode || "CUS";
+        const counterRef = doc(db, 'production_sequences', `${customerShortCode}_${typeCode}`);
         const counterDoc = await transaction.get(counterRef);
         
         const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
-        const finalId = `${request.customerShortCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}`;
+        const finalId = `${customerShortCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}`;
 
         const orderToCreate: Order = {
           id: finalId,
           customer: request.customer,
           customerId: request.customerId,
-          customerCode: request.customerShortCode,
+          customerCode: customerShortCode,
           typeOfWork: request.typeOfWork,
           startDate: request.startDate,
           endDate: request.endDate,
@@ -186,7 +187,6 @@ export function ShopFloorOrders({
           routing: []
         };
         
-        // Extended metadata
         (orderToCreate as any).isDirectWO = true;
         (orderToCreate as any).approvalStatus = 'APPROVED';
         (orderToCreate as any).justification = request.justification;
@@ -223,7 +223,7 @@ export function ShopFloorOrders({
     }
   };
 
-  const handleRejectRequest = async () => {
+  const handleRejectOrder = async () => {
     if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
     try {
       await setDoc(doc(db, 'work_order_requests', rejectionTargetId), {
@@ -488,18 +488,24 @@ export function ShopFloorOrders({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={rejectionModalOpen} onOpenChange={setRejectionModalOpen}>
+      <Dialog open={rejectionModalOpen} onOpenChange={(open) => { setRejectionModalOpen(open); if (!open) erpRecoveryProtocol(); }}>
         <DialogContent className="max-w-md bg-white p-10 rounded-none shadow-2xl border-none">
           <DialogHeader className="mb-6"><DialogTitle className="text-2xl font-display font-black text-red-600 uppercase">Rejection Protocol</DialogTitle></DialogHeader>
           <div className="space-y-6">
             <Label className="text-[10px] font-bold uppercase text-slate-400">Mandatory Technical Reason</Label>
             <Textarea placeholder="Explain the reason for rejection..." className="bg-slate-50 border-none rounded-none text-xs min-h-[120px]" value={rejectionNote} onChange={(e) => setRejectionNote(e.target.value)} />
-            <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button><Button disabled={!rejectionNote} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>Reject Node</Button></div>
+            <div className="flex gap-4">
+              <Button variant="ghost" className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button>
+              <Button disabled={!rejectionNote} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>Reject Node</Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+      <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => {
+        setIsDeleteDialogOpen(open);
+        if (!open) { setRecordToDelete(null); setDeleteStep(1); erpRecoveryProtocol(); }
+      }}>
         <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
            <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
               {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
