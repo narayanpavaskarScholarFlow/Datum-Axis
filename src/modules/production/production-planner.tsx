@@ -34,9 +34,12 @@ import {
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ProductionBatch, Order, Machine, SystemUser } from '@/lib/types';
 import { Progress } from '@/components/ui/progress';
+import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
+import { useFirestore } from '@/firebase';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 interface ProductionPlannerProps {
   batches: ProductionBatch[];
@@ -46,14 +49,21 @@ interface ProductionPlannerProps {
   onSaveBatch: (batch: ProductionBatch) => void;
   onDeleteBatch: (id: string) => void;
   title?: string;
+  currentUserData?: SystemUser | null;
 }
 
-export function ProductionPlanner({ batches, orders, machines, users, onSaveBatch, onDeleteBatch, title = 'Mass Production' }: ProductionPlannerProps) {
+export function ProductionPlanner({ batches, orders, machines, users, onSaveBatch, onDeleteBatch, title = 'Mass Production', currentUserData }: ProductionPlannerProps) {
+  const db = useFirestore();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingBatch, setEditingBatch] = useState<ProductionBatch | null>(null);
   
+  // Delete State
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [batchToDelete, setBatchToDelete] = useState<ProductionBatch | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const [formData, setFormData] = useState({
     orderId: '',
     partName: '',
@@ -69,8 +79,8 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
 
   const filteredBatches = useMemo(() => {
     return batches.filter(b => 
-      b.partName.toLowerCase().includes(searchTerm.toLowerCase()) || 
-      b.id.toLowerCase().includes(searchTerm.toLowerCase())
+      (b.partName || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
+      (b.id || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
   }, [batches, searchTerm]);
 
@@ -137,6 +147,31 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
     toast({ title: "Batch Synchronized", description: `Production thread ${batch.id} is now ${batch.status}.` });
     setIsAddOpen(false);
     resetForm();
+  };
+
+  const handleConfirmDeleteBatch = async () => {
+    if (!batchToDelete) return;
+    setIsDeleting(true);
+    try {
+      onDeleteBatch(batchToDelete.id);
+      
+      logUserActivity(db, {
+        userName: currentUserData?.name,
+        userRole: currentUserData?.role,
+        module: 'Production Planner',
+        action: 'DELETE',
+        recordId: batchToDelete.id,
+        details: `Purged production batch: ${batchToDelete.partName}`,
+        severity: 'WARNING'
+      });
+
+      toast({ title: "Batch Purged" });
+      setIsDeleteModalOpen(false);
+      setBatchToDelete(null);
+    } finally {
+      setIsDeleting(false);
+      erpRecoveryProtocol();
+    }
   };
 
   const resetForm = () => {
@@ -296,7 +331,12 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
                             <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-300 hover:text-primary" onClick={() => handleEdit(batch)}>
                               <Edit3 className="h-3.5 w-3.5" />
                             </Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-300 hover:text-red-500" onClick={() => onDeleteBatch(batch.id)}>
+                            <Button 
+                              variant="ghost" 
+                              size="icon" 
+                              className="h-8 w-8 text-slate-300 hover:text-red-500" 
+                              onClick={() => { setBatchToDelete(batch); setIsDeleteModalOpen(true); }}
+                            >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
@@ -499,6 +539,14 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
           </div>
         </DialogContent>
       </Dialog>
+
+      <DeleteConfirmModal 
+        open={isDeleteModalOpen}
+        onOpenChange={setIsDeleteModalOpen}
+        itemName={batchToDelete?.partName}
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDeleteBatch}
+      />
     </div>
   );
 }

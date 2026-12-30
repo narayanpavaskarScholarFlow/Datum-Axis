@@ -1,14 +1,13 @@
-
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { 
@@ -37,15 +36,17 @@ import {
   Send,
   UserCheck
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { WorkLogEntry as WorkLogEntryType, Machine, SystemUser, Order, UserLeave } from '@/lib/types';
 import { DatePicker } from '@/components/ui/date-picker';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useFirestore, useCollection, useMemoFirebase, updateDocumentNonBlocking } from '@/firebase';
+import { useFirestore, useCollection, useMemoFirebase, updateDocumentNonBlocking, deleteDocumentNonBlocking } from '@/firebase';
 import { collection, doc } from 'firebase/firestore';
 import { LogApprovalMatrix } from '@/modules/administration/log-approval-matrix';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 interface WorkLogEntryProps {
   logs: WorkLogEntryType[];
@@ -69,6 +70,11 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
   const [duration, setDuration] = useState('');
   const [description, setDescription] = useState('');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
+
+  // Delete State
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [logToDelete, setLogToDelete] = useState<WorkLogEntryType | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Stable Identity Resolution
   const currentUserData = useMemo(() => {
@@ -110,6 +116,36 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
     setDuration(''); setSelectedResource(''); setEditingLogId(null);
   };
 
+  const handleConfirmDelete = async () => {
+    if (!logToDelete) return;
+    setIsDeleting(true);
+    try {
+      if (logToDelete.status !== 'Draft') {
+        toast({ variant: "destructive", title: "Archive Lock", description: "Formalized logs cannot be purged." });
+        return;
+      }
+      
+      deleteDocumentNonBlocking(doc(db, 'work_logs', logToDelete.id));
+      
+      logUserActivity(db, {
+        userName: currentUserData?.name,
+        userRole: currentUserData?.role,
+        module: 'Work Logs',
+        action: 'DELETE',
+        recordId: logToDelete.id,
+        details: `Deleted log for WO #${logToDelete.workOrderId}`,
+        severity: 'WARNING'
+      });
+
+      toast({ title: "Entry Purged" });
+      setIsDeleteModalOpen(false);
+      setLogToDelete(null);
+    } finally {
+      setIsDeleting(false);
+      erpRecoveryProtocol();
+    }
+  };
+
   const LogCard = ({ log }: { log: WorkLogEntryType }) => (
     <Card className="p-5 bg-white border-slate-200 rounded-3xl shadow-sm space-y-4">
        <div className="flex justify-between items-start">
@@ -125,7 +161,14 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
           <Badge className={cn("text-[8px] font-bold uppercase", log.status === 'Approved' ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700")}>{log.status}</Badge>
           {log.status === 'Draft' && (
             <div className="flex gap-2">
-               <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-300 hover:text-red-500" onClick={() => onDeleteLog?.(log.id)}><Trash2 className="h-4 w-4" /></Button>
+               <Button 
+                variant="ghost" 
+                size="icon" 
+                className="h-8 w-8 text-slate-300 hover:text-red-500" 
+                onClick={() => { setLogToDelete(log); setIsDeleteModalOpen(true); }}
+               >
+                <Trash2 className="h-4 w-4" />
+               </Button>
             </div>
           )}
        </div>
@@ -186,14 +229,26 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
              <Card className="overflow-hidden border-slate-200 bg-white shadow-xl rounded-2xl">
                 <Table>
                    <TableHeader className="bg-slate-50/50">
-                      <TableRow><TableHead className="px-8 py-5 text-[10px] font-bold uppercase">Date</TableHead><TableHead className="text-[10px] font-bold uppercase">WO</TableHead><TableHead className="text-[10px] font-bold uppercase">Resource</TableHead><TableHead className="text-center text-[10px] font-bold uppercase">Hours</TableHead></TableRow>
+                      <TableRow><TableHead className="px-8 py-5 text-[10px] font-bold uppercase">Date</TableHead><TableHead className="text-[10px] font-bold uppercase">WO</TableHead><TableHead className="text-[10px] font-bold uppercase">Resource</TableHead><TableHead className="text-center text-[10px] font-bold uppercase">Hours</TableHead><TableHead className="text-right px-8"></TableHead></TableRow>
                    </TableHeader>
                    <TableBody>{logs.filter(l => l.operatorId === currentUser || l.operator === operator).map(l => (
-                     <TableRow key={l.id} className="h-20 border-slate-50 hover:bg-slate-50/30">
+                     <TableRow key={l.id} className="h-20 border-slate-50 hover:bg-slate-50/30 group">
                         <TableCell className="px-8 font-bold text-[10px] text-slate-400">{l.date}</TableCell>
                         <TableCell className="font-bold text-primary uppercase">#{l.workOrderId}</TableCell>
                         <TableCell className="font-bold text-slate-700 uppercase">{l.resourceName}</TableCell>
                         <TableCell className="text-center font-display font-bold text-lg">{l.duration}</TableCell>
+                        <TableCell className="text-right px-8">
+                           {l.status === 'Draft' && (
+                             <Button 
+                               variant="ghost" 
+                               size="icon" 
+                               className="h-8 w-8 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
+                               onClick={() => { setLogToDelete(l); setIsDeleteModalOpen(true); }}
+                             >
+                               <Trash2 className="h-4 w-4" />
+                             </Button>
+                           )}
+                        </TableCell>
                      </TableRow>
                    ))}</TableBody>
                 </Table>
@@ -205,6 +260,14 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
            <LogApprovalMatrix logs={logs} users={users} currentUser={currentUser} />
         </TabsContent>
       </Tabs>
+
+      <DeleteConfirmModal 
+        open={isDeleteModalOpen}
+        onOpenChange={setIsDeleteModalOpen}
+        itemName={logToDelete ? `Log for WO #${logToDelete.workOrderId} (${logToDelete.date})` : ''}
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

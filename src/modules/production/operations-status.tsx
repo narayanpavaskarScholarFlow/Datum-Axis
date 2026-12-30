@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -31,7 +30,7 @@ import {
   History,
   ChevronDown
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { Order, RoutingOperation, SystemUser, Machine, DropdownOption, UISettings, TaskHistoryEntry } from '@/lib/types';
 import { useFirestore, useDoc, setDocumentNonBlocking, useMemoFirebase, useCollection } from '@/firebase';
 import { doc, collection, serverTimestamp } from 'firebase/firestore';
@@ -41,6 +40,8 @@ import { parseISO, isValid, isAfter, format, isBefore, startOfDay } from 'date-f
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 const INITIAL_STEPS = [
   "DFM Analysis",
@@ -100,6 +101,11 @@ export function OperationsStatus({
   const { toast } = useToast();
   const [selectedWorkOrder, setSelectedWorkOrder] = useState<string | null>(initialOrderId || null);
   const [newOpName, setNewOpName] = useState('');
+  
+  // Delete Confirmation State
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [opToDelete, setOpToDelete] = useState<RoutingOperation | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     if (initialOrderId) setSelectedWorkOrder(initialOrderId);
@@ -215,6 +221,32 @@ export function OperationsStatus({
     const newRouting = [...operations, newOp];
     setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), { routing: newRouting }, { merge: true });
     setNewOpName('');
+  };
+
+  const handleConfirmDeleteOp = async () => {
+    if (!opToDelete || !selectedWorkOrder) return;
+    setIsDeleting(true);
+    try {
+      const news = operations.filter(o => o.id !== opToDelete.id);
+      setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder), { routing: news }, { merge: true });
+      
+      logUserActivity(db, {
+        userName: currentUserData?.name,
+        userRole: currentUserData?.role,
+        module: 'Work Orders',
+        action: 'DELETE_OPERATION',
+        recordId: selectedWorkOrder,
+        details: `Deleted operation: ${opToDelete.name}`,
+        severity: 'WARNING'
+      });
+      
+      toast({ title: "Operation Purged" });
+      setIsDeleteModalOpen(false);
+      setOpToDelete(null);
+    } finally {
+      setIsDeleting(false);
+      erpRecoveryProtocol();
+    }
   };
 
   const handleDownloadPDF = async () => {
@@ -375,7 +407,7 @@ export function OperationsStatus({
                     <TableHead className="w-20"></TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody className="bg-white dark:bg-card">
+                <TableBody>
                   {operations.map((op, idx) => (
                     <TableRow key={op.id} className="h-24 border-b border-slate-50 dark:border-border hover:bg-slate-50/50 dark:hover:bg-slate-900/30 transition-all group">
                       <TableCell className="px-1 text-center font-display font-black text-slate-200">{(idx + 1).toString().padStart(2, '0')}</TableCell>
@@ -402,7 +434,16 @@ export function OperationsStatus({
                       </TableCell>
                       <TableCell className="px-4"><Input readOnly={readOnly || isMatrixLocked} className="h-10 border-none bg-slate-50 dark:bg-slate-900 text-[10px] font-medium rounded-lg px-2" value={op.remarks || ''} onChange={(e) => handleUpdateOp(idx, { remarks: e.target.value })} placeholder="..." /></TableCell>
                       <TableCell className="text-right px-4">
-                         {!readOnly && !isMatrixLocked && <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded-xl" onClick={() => { const news = operations.filter(o => o.id !== op.id); setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), { routing: news }, { merge: true }); }}><Trash2 className="h-5 w-5" /></Button>}
+                         {!readOnly && !isMatrixLocked && (
+                           <Button 
+                             variant="ghost" 
+                             size="icon" 
+                             className="h-10 w-10 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded-xl" 
+                             onClick={() => { setOpToDelete(op); setIsDeleteModalOpen(true); }}
+                           >
+                            <Trash2 className="h-5 w-5" />
+                           </Button>
+                         )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -416,7 +457,7 @@ export function OperationsStatus({
 
           {/* TASK HISTORY SECTION */}
           {taskHistory.length > 0 && (
-            <section className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+            <section className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 no-print">
                <div className="flex items-center gap-3 border-l-4 border-slate-900 pl-4">
                   <History className="h-5 w-5 text-slate-400" />
                   <h3 className="text-sm font-black uppercase text-slate-900 tracking-widest">Previous Cycle Task History</h3>
@@ -451,6 +492,16 @@ export function OperationsStatus({
       ) : (
         <div className="h-[400px] flex flex-col items-center justify-center opacity-30 text-center border-4 border-dashed border-slate-200 dark:border-border rounded-[2rem] px-4"><div className="p-8 bg-slate-50 rounded-full mb-8"><Target className="h-20 w-20 text-slate-300" /></div><p className="text-xl font-display font-black text-[#001F3D] uppercase tracking-tight">Identity Required</p></div>
       )}
+
+      {/* REUSABLE DELETE CONFIRMATION */}
+      <DeleteConfirmModal 
+        open={isDeleteModalOpen}
+        onOpenChange={setIsDeleteModalOpen}
+        itemName={opToDelete?.name}
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDeleteOp}
+        message="Are you sure you want to permanently delete this process step? This will remove the task from the active execution matrix."
+      />
 
       {/* HIDDEN PRINT TEMPLATE FOR PDF */}
       <div id="execution-matrix-print-node" className="hidden fixed left-0 top-0 bg-white text-black font-sans p-0 m-0" style={{ width: '297mm', minHeight: '210mm' }}>
