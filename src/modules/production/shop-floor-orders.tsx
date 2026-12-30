@@ -71,7 +71,7 @@ import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp, array
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 
 interface ShopFloorOrdersProps {
   orders: Order[];
@@ -545,10 +545,10 @@ export function ShopFloorOrders({
                           <Table>
                              <TableHeader className="bg-white border-b">
                                 <TableRow>
-                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
-                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400">Account</TableHead>
-                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400">Requested By</TableHead>
-                                   <TableHead className="font-bold text-[9px] uppercase">Rework Justification</TableHead>
+                                   <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
+                                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">Account</TableHead>
+                                   <TableHead className="font-bold text-[10px] uppercase text-slate-400">Requested By</TableHead>
+                                   <TableHead className="font-bold text-[10px] uppercase">Rework Justification</TableHead>
                                    <TableHead className="text-right px-10 w-48">Decision Matrix</TableHead>
                                 </TableRow>
                              </TableHeader>
@@ -557,7 +557,7 @@ export function ShopFloorOrders({
                                   <TableRow key={order.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
                                      <TableCell className="px-10"><span className="text-lg font-display font-black text-primary">#{order.id}</span></TableCell>
                                      <TableCell><span className="text-sm font-black text-[#001F3D] uppercase">{order.customer}</span></TableCell>
-                                     <TableCell><div className="flex flex-col"><span className="text-sm font-black text-slate-700 uppercase">{order.reworkRequestedBy}</span><span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{order.reworkRequestedAt ? format(parseISO(order.reworkRequestedAt), 'dd.MM HH:mm') : '---'}</span></div></TableCell>
+                                     <TableCell><div className="flex flex-col"><span className="text-sm font-black text-slate-700 uppercase">{order.reworkRequestedBy}</span><span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{order.reworkRequestedAt ? format(typeof order.reworkRequestedAt === 'string' ? parseISO(order.reworkRequestedAt) : order.reworkRequestedAt.toDate(), 'dd.MM HH:mm') : '---'}</span></div></TableCell>
                                      <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{order.reworkReason}"</p></TableCell>
                                      <TableCell className="text-right px-10">
                                         <div className="flex justify-end gap-3">
