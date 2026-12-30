@@ -42,7 +42,8 @@ import {
   ClipboardCheck,
   Send,
   ArrowRight,
-  Loader2
+  Loader2,
+  ArrowLeft
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -71,7 +72,7 @@ import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp, array
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, isValid } from 'date-fns';
 
 interface ShopFloorOrdersProps {
   orders: Order[];
@@ -104,12 +105,13 @@ export function ShopFloorOrders({
   permissions,
   initialMainTab = 'ledger'
 }: ShopFloorOrdersProps) {
-  const { firestore: db, auth, user: authUser } = useFirebase();
+  const { firestore: db, auth, user: authUser, isOnline } = useFirebase();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
   const [activeMainTab, setActiveMainTab] = useState(initialMainTab);
   const [approvalStatusFilter, setApprovalStatusFilter] = useState('PENDING');
+  const [isProcessing, setIsProcessing] = useState(false);
   
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState(1);
@@ -172,7 +174,8 @@ export function ShopFloorOrders({
   }, [billing]);
 
   const handleApproveRequest = async (request: any) => {
-    if (!isMasterAdmin) return;
+    if (!isMasterAdmin || isProcessing) return;
+    setIsProcessing(true);
     try {
       const result = await runTransaction(db, async (transaction) => {
         const typeCode = "GEN"; 
@@ -234,12 +237,14 @@ export function ShopFloorOrders({
     } catch (err: any) {
       toast({ variant: "destructive", title: "Approval Failed", description: err.message });
     } finally {
+      setIsProcessing(false);
       erpRecoveryProtocol();
     }
   };
 
   const handleApproveRework = async (order: Order) => {
-    if (!isMasterAdmin) return;
+    if (!isMasterAdmin || isProcessing) return;
+    setIsProcessing(true);
     try {
       const orderRef = doc(db, 'orders', order.id);
       const currentTasks = order.routing || [];
@@ -276,19 +281,21 @@ export function ShopFloorOrders({
         severity: 'WARNING'
       });
 
-      toast({ title: "Rework Authorized", description: `Order #${order.id} returned to production matrix.` });
+      toast({ title: "Rework Authorized", description: "Work Order moved back to active Work Orders." });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Approval Failed", description: error.message });
     } finally {
+      setIsProcessing(false);
       erpRecoveryProtocol();
     }
   };
 
   const handleRejectOrder = async () => {
-    if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
+    if (!isMasterAdmin || !rejectionTargetId || !rejectionNote || isProcessing) return;
+    setIsProcessing(true);
     try {
       if (rejectMode === 'REWORK') {
-        updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
+        await updateDoc(doc(db, 'orders', rejectionTargetId), {
           reworkApprovalStatus: 'REJECTED',
           rejectionReason: rejectionNote,
           updatedAt: serverTimestamp()
@@ -314,6 +321,7 @@ export function ShopFloorOrders({
 
       toast({ variant: "destructive", title: "Request Rejected" });
     } finally {
+      setIsProcessing(false);
       setRejectionModalOpen(false); 
       setRejectionNote(''); 
       setRejectionTargetId(null);
@@ -330,29 +338,34 @@ export function ShopFloorOrders({
   };
 
   const handleFinalDelete = async () => {
-    if (!recordToDelete) return;
+    if (!recordToDelete || isProcessing) return;
     if (recordToDelete.progress && recordToDelete.progress > 0) {
       toast({ variant: "destructive", title: "Protocol Blocked", description: "Active production yield detected." });
       return;
     }
 
-    logUserActivity(db, {
-      userName: currentUserNode?.name,
-      userRole: currentUserNode?.role,
-      module: 'Production Hub',
-      action: 'DELETE',
-      recordId: recordToDelete.id,
-      details: 'Work Order thread destroyed.',
-      severity: 'ALERT',
-      sourceCollection: 'orders',
-      deletedData: recordToDelete
-    });
+    setIsProcessing(true);
+    try {
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Production Hub',
+        action: 'DELETE',
+        recordId: recordToDelete.id,
+        details: 'Work Order thread destroyed.',
+        severity: 'ALERT',
+        sourceCollection: 'orders',
+        deletedData: recordToDelete
+      });
 
-    deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
-    toast({ title: "Node Purged" });
-    setIsDeleteDialogOpen(false); 
-    setRecordToDelete(null); 
-    erpRecoveryProtocol();
+      deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
+      toast({ title: "Node Purged" });
+      setIsDeleteDialogOpen(false); 
+      setRecordToDelete(null); 
+    } finally {
+      setIsProcessing(false);
+      erpRecoveryProtocol();
+    }
   };
 
   const handleVerifyPassword = () => {
@@ -380,7 +393,17 @@ export function ShopFloorOrders({
   return (
     <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
       <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
-        <div className="flex-1 w-full md:w-auto">
+        <div className="flex-1 w-full md:w-auto flex items-center gap-4">
+          {activeMainTab === 'ledger' && isMasterAdmin && (
+             <Button variant="ghost" className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl" onClick={() => setActiveMainTab('approvals')}>
+               WO APPROVALS <ArrowRight className="h-4 w-4" />
+             </Button>
+          )}
+          {activeMainTab === 'approvals' && (
+             <Button variant="ghost" className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl" onClick={() => setActiveMainTab('ledger')}>
+               <ArrowLeft className="h-4 w-4" /> BACK TO LEDGER
+             </Button>
+          )}
           <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-fit">
             <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
               <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
@@ -444,7 +467,7 @@ export function ShopFloorOrders({
                 <TableBody>
                   {filteredOrders.map((order) => (
                     <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group transition-colors">
-                      <TableCell className="px-10 font-display font-bold text-sm text-primary">#{order.id}</TableCell>
+                      <TableCell className="px-10 font-display font-bold text-sm text-primary cursor-pointer" onClick={() => onNavigateToOrderDetails?.(order.id)}>#{order.id}</TableCell>
                       <TableCell>
                         <div className="flex flex-col"><span className="text-[9px] font-bold text-slate-400 uppercase">{order.startDate}</span><span className="text-[10px] font-bold text-slate-900 uppercase">{order.endDate}</span></div>
                       </TableCell>
@@ -522,8 +545,11 @@ export function ShopFloorOrders({
                                      <TableCell className="text-right px-10">
                                         {req.approvalStatus === 'PENDING' ? (
                                           <div className="flex justify-end gap-3">
-                                             <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
-                                             <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize</Button>
+                                             <Button variant="outline" size="sm" disabled={isProcessing} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                             <Button size="sm" disabled={isProcessing} className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}>
+                                               {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} 
+                                               Authorize
+                                             </Button>
                                           </div>
                                         ) : (
                                           <div className="flex flex-col items-end gap-1">
@@ -561,8 +587,11 @@ export function ShopFloorOrders({
                                      <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{order.reworkReason}"</p></TableCell>
                                      <TableCell className="text-right px-10">
                                         <div className="flex justify-end gap-3">
-                                           <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('REWORK'); setRejectionTargetId(order.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
-                                           <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRework(order)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize Rework</Button>
+                                           <Button variant="outline" size="sm" disabled={isProcessing} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('REWORK'); setRejectionTargetId(order.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                           <Button size="sm" disabled={isProcessing} className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRework(order)}>
+                                             {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />} 
+                                             Authorize Rework
+                                           </Button>
                                         </div>
                                      </TableCell>
                                   </TableRow>
@@ -585,8 +614,10 @@ export function ShopFloorOrders({
             <Label className="text-[10px] font-bold uppercase text-slate-400">Mandatory Technical Reason</Label>
             <Textarea placeholder="Explain the reason for rejection..." className="bg-slate-50 border-none rounded-none text-xs min-h-[120px]" value={rejectionNote} onChange={(e) => setRejectionNote(e.target.value)} />
             <div className="flex gap-4">
-              <Button variant="ghost" className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button>
-              <Button disabled={!rejectionNote} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>Reject Node</Button>
+              <Button variant="ghost" disabled={isProcessing} className="flex-1 h-12" onClick={() => setRejectionModalOpen(false)}>Abort</Button>
+              <Button disabled={!rejectionNote || isProcessing} className="flex-1 bg-red-600 text-white h-12 uppercase font-bold" onClick={handleRejectOrder}>
+                {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject Node'}
+              </Button>
             </div>
           </div>
         </DialogContent>
@@ -627,7 +658,7 @@ export function ShopFloorOrders({
               {deleteStep === 3 && (
                 <div className="text-center space-y-8 animate-in zoom-in-95 duration-500">
                    <p className="text-lg font-bold text-slate-900 uppercase">Confirm permanent destruction?</p>
-                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button><Button className="flex-1 bg-red-600 text-white h-12 uppercase font-black" onClick={handleFinalDelete}>Destroy Thread</Button></div>
+                   <div className="flex gap-4"><Button variant="ghost" className="flex-1 h-12" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button><Button disabled={isProcessing} className="flex-1 bg-red-600 text-white h-12 uppercase font-black" onClick={handleFinalDelete}>{isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Destroy Thread'}</Button></div>
                 </div>
               )}
            </div>
