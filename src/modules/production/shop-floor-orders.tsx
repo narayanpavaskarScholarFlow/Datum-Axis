@@ -240,13 +240,27 @@ export function ShopFloorOrders({
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
           <Input placeholder="Search Master Ledger..." className="pl-12 h-12 bg-white border-none shadow-xl rounded-2xl text-xs font-bold uppercase" value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} autoComplete="off" />
         </div>
-        {canInitialize && <Button className="bg-[#001F3D] text-white h-12 px-8 rounded-2xl font-bold uppercase text-[10px] shadow-xl flex gap-3" onClick={() => onNavigateToOrderDetails?.(null)}><Plus className="h-4 w-4" /> Initialize Order</Button>}
       </div>
 
       <Card className="overflow-hidden border-none shadow-2xl rounded-[2rem] bg-white no-print">
         <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
-          <div className="flex items-center gap-3"><Filter className="h-4 w-4 text-primary" /><span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Operational Ledger</span></div>
-          <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">{filteredOrders.length} Threads</Badge>
+          <div className="flex items-center gap-3">
+            <Filter className="h-4 w-4 text-primary" />
+            <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Operational Ledger</span>
+          </div>
+          <div className="flex items-center gap-4">
+             {canInitialize && (
+               <Button 
+                onClick={() => onNavigateToOrderDetails?.(null)}
+                className="h-8 bg-[#0B3B73] hover:bg-[#0B3B73]/90 text-white rounded-none font-bold uppercase text-[9px] tracking-widest shadow-lg flex gap-2"
+               >
+                 <Plus className="h-3 w-3" /> NEW WORK ORDER
+               </Button>
+             )}
+             <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">
+               {filteredOrders.length} Threads
+             </Badge>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <Table>

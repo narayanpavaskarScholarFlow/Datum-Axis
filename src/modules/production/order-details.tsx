@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -324,7 +323,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       logUserActivity(db, {
         userName: currentUserNode?.name,
         userRole: currentUserNode?.role,
-        module: 'Production Hub',
+        module: 'Work Orders',
         action: isNew ? 'CREATE' : 'UPDATE',
         recordId: result.id,
         details: isNew ? `Work Order initialized. ${result.isDirectWO ? 'Direct order pending approval.' : 'Quote linked.'}` : 'Identity metadata synchronized.',
@@ -371,9 +370,9 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={onBack} className="h-12 font-bold text-[10px] uppercase tracking-widest rounded-xl">Discard</Button>
+          <button type="button" onClick={onBack} className="h-12 px-6 rounded-xl text-slate-400 font-bold uppercase text-[10px] tracking-widest hover:text-slate-900 transition-all">Discard</button>
           {!readOnly && (
-            <Button disabled={isCommitting} className="bg-[#001F3D] hover:bg-black text-white h-12 px-8 font-bold text-[10px] uppercase rounded-xl shadow-xl flex gap-3" onClick={handleCommitOrder}>
+            <Button disabled={isCommitting} className="bg-[#001F3D] hover:bg-black text-white h-12 px-8 rounded-xl font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleCommitOrder}>
               {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {isNew ? 'Finalize Order' : 'Sync Identity'}
             </Button>
           )}
