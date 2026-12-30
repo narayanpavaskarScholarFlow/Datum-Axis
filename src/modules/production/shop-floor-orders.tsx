@@ -1,9 +1,10 @@
+
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel, AuditLog } from '@/lib/types';
+import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -59,8 +60,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase';
-import { doc, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase';
+import { doc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
@@ -98,9 +99,8 @@ export function ShopFloorOrders({
   const { toast } = useToast();
   const isMobile = useIsMobile();
   const [searchTerm, setSearchTerm] = useState(initialSearch);
-  const [breakupOrderId, setBreakupOrderId] = useState<string | null>(null);
-  
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
+  
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState(1);
   const [passwordAttempt, setPasswordAttempt] = useState('');
@@ -128,9 +128,11 @@ export function ShopFloorOrders({
     });
   }, [orders, searchTerm]);
 
+  // LIVE EXPENSE AGGREGATION: Reading linked entries from Account Payable Matrix (Read-Only)
   const orderExpensesMap = useMemo(() => {
     const map: Record<string, number> = {};
     billing.forEach(r => {
+      // Match by orderId / WO node. Types include purchase_invoice and outward_payment (AP Workspace)
       if (r.orderId && (r.type === 'purchase_invoice' || r.type === 'outward_payment')) {
         map[r.orderId] = (map[r.orderId] || 0) + (r.amount || 0);
       }
