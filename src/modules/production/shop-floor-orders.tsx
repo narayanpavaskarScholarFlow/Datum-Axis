@@ -70,6 +70,7 @@ import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp } from
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
+import { format } from 'date-fns';
 
 interface ShopFloorOrdersProps {
   orders: Order[];
@@ -263,13 +264,22 @@ export function ShopFloorOrders({
     }
   };
 
+  const handleOpenDelete = (order: Order) => {
+    setRecordToDelete(order);
+    setDeleteStep(1);
+    setPasswordAttempt('');
+    setShowDeletePassword(false);
+    setIsDeleteDialogOpen(true);
+  };
+
   const handleFinalDelete = async () => {
     if (!recordToDelete) return;
     if (recordToDelete.progress && recordToDelete.progress > 0) {
       toast({ variant: "destructive", title: "Protocol Blocked", description: "Active production yield detected." });
       return;
     }
-    deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
+
+    // CAPTURE SNAPSHOT BEFORE DESTRUCTION
     logUserActivity(db, {
       userName: currentUserNode?.name,
       userRole: currentUserNode?.role,
@@ -277,8 +287,12 @@ export function ShopFloorOrders({
       action: 'DELETE',
       recordId: recordToDelete.id,
       details: 'Work Order thread destroyed.',
-      severity: 'ALERT'
+      severity: 'ALERT',
+      sourceCollection: 'orders',
+      deletedData: recordToDelete
     });
+
+    deleteDocumentNonBlocking(doc(db, 'orders', recordToDelete.id));
     toast({ title: "Node Purged" });
     setIsDeleteDialogOpen(false); 
     setRecordToDelete(null); 
@@ -353,7 +367,7 @@ export function ShopFloorOrders({
 
       <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-full">
         <TabsContent value="ledger" className="m-0">
-          <Card className="overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white">
+          <Card className="overflow-hidden border-none shadow-2xl rounded-[2rem] bg-white">
             <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Filter className="h-4 w-4 text-primary" />

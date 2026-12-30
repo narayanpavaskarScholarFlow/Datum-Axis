@@ -69,6 +69,7 @@ export interface SystemUser {
   firstName?: string;
   lastName?: string;
   email: string;
+  password?: string;
   phone?: string;
   role: string;
   dept: string;
@@ -86,7 +87,6 @@ export interface SystemUser {
   };
   salary?: any;
   uiSettings?: any;
-  password?: string;
   machineAccess?: string[];
   approvalLimit?: number;
 }
@@ -183,6 +183,8 @@ export interface Customer {
   creditDays?: string;
   creditLimit?: string;
   attachments?: any;
+  pan?: string;
+  registrationType?: string;
 }
 
 export interface Vendor {
@@ -532,10 +534,18 @@ export interface NumberSeries {
 
 export interface AuditLog {
   id: string;
-  timestamp: string;
+  timestamp: any;
   user: string;
   action: string;
   details: string;
+  recordId?: string;
+  module?: string;
+  severity?: string;
+  sourceCollection?: string;
+  deletedData?: any;
+  isRestored?: boolean;
+  restoredBy?: string;
+  restoredAt?: any;
 }
 
 export interface ProductMaster {
@@ -660,40 +670,23 @@ export interface DropdownOption {
   updatedAt: string;
 }
 
-export const ACCESS_NODES: { id: ViewType | string; label: string; category: string; icon: any }[] = [
-  { id: 'overview', label: 'Command Matrix', category: 'Strategic Hub', icon: LayoutDashboard },
-  { id: 'agile', label: 'Agile Kanban', category: 'Strategic Hub', icon: Kanban },
-  { id: 'smart-quote', label: 'AI Quoting Assistant', category: 'Strategic Hub', icon: BrainCircuit },
-  { id: 'sqcdp', label: 'Performance Analytics', category: 'Strategic Hub', icon: LineChart },
-  { id: 'team-matrix', label: 'My Team Matrix', category: 'Strategic Hub', icon: Users },
-  { id: 'orders', label: 'Master Orders', category: 'Production Management', icon: ShoppingCart },
-  { id: 'completed-orders', label: 'Completed Orders', category: 'Production Management', icon: CheckCircle2 },
-  { id: 'operations', label: 'Work Order Planner', category: 'Production Management', icon: Layers },
-  { id: 'production-planner', label: 'Mass Production', category: 'Production Management', icon: Factory },
-  { id: 'gantt', label: 'Visual Timeline', category: 'Production Management', icon: LayoutGrid },
-  { id: 'weekly-plan', label: 'Master Schedule', category: 'Production Management', icon: Calendar },
-  { id: 'work-log', label: 'Daily Work Logs', category: 'Production Management', icon: ClipboardList },
-  { id: 'quality', label: 'Quality Hub', category: 'Quality Hub', icon: ShieldCheck },
-  { id: 'training', label: 'Training Matrix', category: 'Quality Hub', icon: GraduationCap },
-  { id: 'delivery', label: 'Dispatch Ledger', category: 'Commercial Operations', icon: PackageCheck },
-  { id: 'customer-orders', label: 'Customer Identity', category: 'Commercial Operations', icon: Contact },
-  { id: 'inventory', label: 'Stock Ledger', category: 'Commercial Operations', icon: Boxes },
-  { id: 'billing', label: 'Financial Hub (Main)', category: 'Commercial Operations', icon: CreditCard },
-  { id: 'billing-quotation', label: 'Financial: Quotation', category: 'Commercial Operations', icon: FileText },
-  { id: 'billing-invoice', label: 'Financial: Invoice', category: 'Commercial Operations', icon: Receipt },
-  { id: 'billing-po', label: 'Financial: Purchase Order', category: 'Commercial Operations', icon: ShoppingCart },
-  { id: 'billing-dc', label: 'Financial: Delivery Challan', category: 'Commercial Operations', icon: PackageCheck },
-  { id: 'billing-proforma', label: 'Financial: Proforma', category: 'Commercial Operations', icon: Building2 },
-  { id: 'billing-inward', label: 'Financial: Inward', category: 'Commercial Operations', icon: ArrowDownLeft },
-  { id: 'billing-outward', label: 'Financial: Outward', category: 'Commercial Operations', icon: ArrowUpRight },
-  { id: 'billing-bank', label: 'Financial: Bank Ledger', category: 'Commercial Operations', icon: Landmark },
-  { id: 'billing-edit', label: 'Financial: Global Edit', category: 'Commercial Operations', icon: Edit3 },
-  { id: 'billing-delete', label: 'Financial: Global Delete', category: 'Commercial Operations', icon: Trash2 },
-  { id: 'vendor-master', label: 'Supply Chain Partner', category: 'Commercial Operations', icon: Truck },
-  { id: 'machine-utilization', label: 'Asset Fleet', category: 'Resources & Assets', icon: Cpu },
-  { id: 'hr', label: 'HR Command Hub', category: 'Resources & Assets', icon: Users },
-  { id: 'settings', label: 'Control Center', category: 'System Governance', icon: Settings },
-];
+export interface ProductionBatch {
+  id: string;
+  orderId: string;
+  partName: string;
+  machineId: string;
+  machineName: string;
+  operatorId: string;
+  operatorName: string;
+  targetQty: number;
+  actualQty: number;
+  scrapQty: number;
+  cycleTimeSec: number;
+  cavities: number;
+  status: 'Setup' | 'Running' | 'Paused' | 'Completed';
+  startTime: string;
+  lastSync: string;
+}
 
 export const STAGE2_TABS: Record<string, {id: string, label: string}[]> = {
   'mod-cc': [

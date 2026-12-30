@@ -263,8 +263,7 @@ export function CustomerOrders({
     if (!customerToDelete) return;
     setIsProcessing(true);
     try {
-      await deleteDocumentNonBlocking(doc(db, 'customers', customerToDelete.id));
-      
+      // CAPTURE SNAPSHOT BEFORE DESTRUCTION
       logUserActivity(db, {
         userName: currentUserNode?.name || 'Admin Identity',
         userRole: currentUserNode?.role || 'Personnel',
@@ -272,8 +271,12 @@ export function CustomerOrders({
         action: 'DELETE',
         recordId: customerToDelete.id,
         details: `Purged customer node: ${customerToDelete.name}`,
-        severity: 'WARNING'
+        severity: 'WARNING',
+        sourceCollection: 'customers',
+        deletedData: customerToDelete
       });
+
+      await deleteDocumentNonBlocking(doc(db, 'customers', customerToDelete.id));
       
       setIsDeleteDialogOpen(false); 
       setCustomerToDelete(null); 
@@ -329,7 +332,7 @@ export function CustomerOrders({
             onChange={(e) => setSearchTerm(e.target.value)} 
             autoComplete="off"
           />
-          <Button onClick={() => { resetWizard(); setIsAddIdentityOpen(true); }} className="bg-[#001F3D] hover:bg-black text-white rounded-none h-11 px-8 font-bold text-[10px] uppercase shadow-xl">Onboard Customer</Button>
+          <button onClick={() => { resetWizard(); setIsAddIdentityOpen(true); }} className="bg-[#001F3D] hover:bg-black text-white rounded-none h-11 px-8 font-bold text-[10px] uppercase shadow-xl transition-all">Onboard Customer</button>
         </div>
       </header>
 

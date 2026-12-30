@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -224,22 +225,25 @@ export function OperationsStatus({
   };
 
   const handleConfirmDeleteOp = async () => {
-    if (!opToDelete || !selectedWorkOrder) return;
+    if (!opToDelete || !selectedWorkOrder || !orderData) return;
     setIsDeleting(true);
     try {
       const news = operations.filter(o => o.id !== opToDelete.id);
-      setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder), { routing: news }, { merge: true });
       
+      // LOG BEFORE DELETE WITH SNAPSHOT OF FULL ORDER
       logUserActivity(db, {
         userName: currentUserData?.name,
         userRole: currentUserData?.role,
         module: 'Work Orders',
-        action: 'DELETE_OPERATION',
+        action: 'DELETE',
         recordId: selectedWorkOrder,
         details: `Deleted operation: ${opToDelete.name}`,
-        severity: 'WARNING'
+        severity: 'WARNING',
+        sourceCollection: 'orders',
+        deletedData: orderData // Snapshot the whole order so restoration recovers the full routing state
       });
       
+      setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder), { routing: news }, { merge: true });
       toast({ title: "Operation Purged" });
       setIsDeleteModalOpen(false);
       setOpToDelete(null);

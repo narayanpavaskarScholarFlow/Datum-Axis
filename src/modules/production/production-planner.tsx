@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo } from 'react';
@@ -22,7 +23,8 @@ import {
   Gauge,
   History,
   Trash2,
-  Edit3
+  Edit3,
+  Loader2
 } from 'lucide-react';
 import { 
   Dialog, 
@@ -153,18 +155,20 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
     if (!batchToDelete) return;
     setIsDeleting(true);
     try {
-      onDeleteBatch(batchToDelete.id);
-      
+      // LOG BEFORE DELETE
       logUserActivity(db, {
-        userName: currentUserData?.name,
-        userRole: currentUserData?.role,
+        userName: currentUserData?.name || 'Admin',
+        userRole: currentUserData?.role || 'Personnel',
         module: 'Production Planner',
         action: 'DELETE',
         recordId: batchToDelete.id,
         details: `Purged production batch: ${batchToDelete.partName}`,
-        severity: 'WARNING'
+        severity: 'WARNING',
+        sourceCollection: 'production_batches',
+        deletedData: batchToDelete
       });
 
+      onDeleteBatch(batchToDelete.id);
       toast({ title: "Batch Purged" });
       setIsDeleteModalOpen(false);
       setBatchToDelete(null);
@@ -531,13 +535,13 @@ export function ProductionPlanner({ batches, orders, machines, users, onSaveBatc
             </div>
             <div className="flex gap-3">
               <Button variant="ghost" className="h-11 px-6 rounded-xl font-bold uppercase tracking-widest text-[10px] text-slate-400" onClick={() => setIsAddOpen(false)}>Abort</Button>
-              <Button className="h-11 px-10 bg-[#001F3D] hover:bg-[#002d4f] text-white rounded-xl font-bold uppercase tracking-widest text-[10px] shadow-xl flex gap-3 group" onClick={handleSave}>
+              <Button className="h-11 px-10 bg-[#001F3D] hover:bg-black text-white rounded-xl font-bold uppercase tracking-widest text-[10px] shadow-xl flex gap-3 group" onClick={handleSave}>
                 {editingBatch ? 'Update Protocol' : 'Commit to Matrix'}
                 <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Button>
             </div>
           </div>
-        </DialogContent>
+        </div>
       </Dialog>
 
       <DeleteConfirmModal 

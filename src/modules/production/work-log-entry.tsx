@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
@@ -34,7 +35,8 @@ import {
   X,
   ShieldAlert,
   Send,
-  UserCheck
+  UserCheck,
+  Loader2
 } from 'lucide-react';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -49,7 +51,7 @@ import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
 import { logUserActivity } from '@/firebase/audit-logs';
 
 interface WorkLogEntryProps {
-  logs: WorkLogEntryType[];
+  logs: WorkLogEntry[];
   onAddLog: (log: WorkLogEntryType) => void;
   onDeleteLog?: (id: string) => void;
   machines: Machine[];
@@ -125,18 +127,20 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
         return;
       }
       
-      deleteDocumentNonBlocking(doc(db, 'work_logs', logToDelete.id));
-      
+      // LOG BEFORE DELETE
       logUserActivity(db, {
         userName: currentUserData?.name,
         userRole: currentUserData?.role,
         module: 'Work Logs',
         action: 'DELETE',
         recordId: logToDelete.id,
-        details: `Deleted log for WO #${logToDelete.workOrderId}`,
-        severity: 'WARNING'
+        details: `Deleted yield log for WO #${logToDelete.workOrderId}`,
+        severity: 'WARNING',
+        sourceCollection: 'work_logs',
+        deletedData: logToDelete
       });
 
+      await deleteDocumentNonBlocking(doc(db, 'work_logs', logToDelete.id));
       toast({ title: "Entry Purged" });
       setIsDeleteModalOpen(false);
       setLogToDelete(null);
@@ -242,7 +246,7 @@ export function WorkLogEntry({ logs, onAddLog, onDeleteLog, machines, users, ord
                              <Button 
                                variant="ghost" 
                                size="icon" 
-                               className="h-8 w-8 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
+                               className="h-8 w-8 text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
                                onClick={() => { setLogToDelete(l); setIsDeleteModalOpen(true); }}
                              >
                                <Trash2 className="h-4 w-4" />

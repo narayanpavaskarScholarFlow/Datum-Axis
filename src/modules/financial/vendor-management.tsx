@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo } from 'react';
@@ -46,7 +47,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { Vendor, BillingRecord, Order, Machine, SystemUser, DropdownOption } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { 
   Dialog, 
   DialogContent, 
@@ -72,9 +73,10 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { PieChart as ReChartsPieChart, Pie, Cell, ResponsiveContainer, Tooltip as ChartTooltip } from 'recharts';
-import { useFirestore, updateDocumentNonBlocking, useCollection, useMemoFirebase } from '@/firebase';
+import { useFirestore, updateDocumentNonBlocking, useCollection, useMemoFirebase, deleteDocumentNonBlocking } from '@/firebase';
 import { doc, collection } from 'firebase/firestore';
 import { Switch } from '@/components/ui/switch';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 interface VendorManagementProps {
   vendors: Vendor[];
@@ -103,11 +105,14 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
   const [passwordAttempt, setPasswordAttempt] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [vendorToDelete, setVendorToDelete] = useState<Vendor | null>(null);
 
   // DROPDOWN MASTER INTEGRATION
   const optionsQuery = useMemoFirebase(() => collection(db, 'dropdown_options'), [db]);
   const { data: dbOptions } = useCollection<DropdownOption>(optionsQuery);
+
+  const currentUserRecord = useMemo(() => users.find(u => u.id === currentUser || u.name === currentUser), [users, currentUser]);
 
   const classificationOptions = useMemo(() => {
     // 1. Initialize with standard industrial baseline
@@ -155,10 +160,6 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
     shippingAddress: '',
     type: 'Corporate'
   });
-
-  const recoveryProtocol = () => {
-    document.body.style.pointerEvents = 'auto';
-  };
 
   const biMetrics = useMemo(() => {
     const totalVendors = vendors.length;
@@ -243,7 +244,7 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
       toast({
         variant: "destructive",
         title: "Protocol Blocked",
-        description: "Linked financial transactions discovered. Permanent deletion is restricted to preserve audit integrity. Use INACTIVE status instead."
+        description: "Linked financial transactions discovered."
       });
       return;
     }
@@ -257,35 +258,48 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
   const handleVerifyPassword = () => {
     setIsVerifyingPassword(true);
     setTimeout(() => {
-       const userRecord = users.find(u => u.id === currentUser);
-       const isPasswordMatch = userRecord && userRecord.password === passwordAttempt;
-       const isMasterAdminNode = currentUser === 'admin-master-node' || userRecord?.role === 'Master Admin' || userRecord?.role === 'Super Master Admin' || userRecord?.username === 'admin';
-       const isMasterFallback = isMasterAdminNode && passwordAttempt === 'admin123';
+       const isMasterAdmin = currentUser === 'admin-master-node' || currentUserRecord?.role === 'Master Admin' || currentUserRecord?.role === 'Super Master Admin';
+       const isMatch = (currentUserRecord && currentUserRecord.password === passwordAttempt) || (isMasterAdmin && passwordAttempt === 'admin123');
 
-       if (isPasswordMatch || isMasterFallback) {
+       if (isMatch) {
          setDeleteStep(3);
        } else {
-         toast({ 
-           variant: "destructive", 
-           title: "Security Verification Failed", 
-           description: "The provided identity key does not match the master record." 
-         });
+         toast({ variant: "destructive", title: "Security Failed" });
        }
        setIsVerifyingPassword(false);
     }, 800);
   };
 
-  const handleFinalDelete = () => {
-    if (vendorToDelete) {
-      onDeleteVendor(vendorToDelete.id);
+  const handleFinalDelete = async () => {
+    if (!vendorToDelete) return;
+    setIsDeleting(true);
+    try {
+      // LOG BEFORE DELETE
+      logUserActivity(db, {
+        userName: currentUserRecord?.name || 'Admin',
+        userRole: currentUserRecord?.role || 'Personnel',
+        module: 'Vendors',
+        action: 'DELETE',
+        recordId: vendorToDelete.id,
+        details: `Purged vendor node: ${vendorToDelete.name}`,
+        severity: 'WARNING',
+        sourceCollection: 'vendors',
+        deletedData: vendorToDelete
+      });
+
+      await deleteDocumentNonBlocking(doc(db, 'vendors', vendorToDelete.id));
+      toast({ title: "Vendor Purged" });
       setIsDeleteDialogOpen(false);
       setVendorToDelete(null);
+    } finally {
+      setIsDeleting(false);
+      erpRecoveryProtocol();
     }
   };
 
   const handleSave = () => {
     if (!formData.name || !formData.city) {
-      toast({ variant: "destructive", title: "Validation Failure", description: "Identity name and city are required." });
+      toast({ variant: "destructive", title: "Validation Failure" });
       return;
     }
 
@@ -310,7 +324,7 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
     };
 
     onSaveVendor(vendor);
-    toast({ title: "Partner Synchronized", description: `${vendor.name} identity matrix committed.` });
+    toast({ title: "Partner Synchronized" });
     setIsAddOpen(false);
     setSelectedVendorId(null);
     resetForm();
@@ -322,15 +336,6 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
       pan: '', address: '', addressLine2: '', landmark: '', city: '', shippingAddress: '', type: 'Corporate' 
     });
   };
-
-  const FormFieldRow = ({ label, required, children }: { label: string, required?: boolean, children: React.ReactNode }) => (
-    <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-4 py-2 border-b border-slate-50 last:border-0 min-h-[64px]">
-      <Label className="text-[13px] text-slate-500 font-bold uppercase tracking-widest md:col-span-4">
-        {label}{required && <span className="text-red-500 ml-1">*</span>}
-      </Label>
-      <div className="md:col-span-8">{children}</div>
-    </div>
-  );
 
   return (
     <div className="space-y-8 animate-in fade-in duration-700 font-body">
@@ -429,7 +434,7 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
                         const grade = score > 85 ? 'A+' : score > 75 ? 'A' : score > 60 ? 'B' : 'C';
                         return (
                           <TableRow key={vendor.id} className="hover:bg-slate-50/50 border-slate-50 h-20 transition-all group">
-                            <TableCell className="px-8 cursor-pointer" onClick={() => setTimeout(() => setSelectedVendorId(vendor.id), 0)}>
+                            <TableCell className="px-8 cursor-pointer" onClick={() => setSelectedVendorId(vendor.id)}>
                                 <div className="flex flex-col">
                                   <span className="text-sm font-black text-[#001F3D] uppercase tracking-tight group-hover:text-primary transition-colors">{vendor.name}</span>
                                   <span className="text-[8px] text-slate-400 font-code font-bold uppercase mt-1">ID: {vendor.id}</span>
@@ -455,7 +460,7 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
                                 </div>
                             </TableCell>
                             <TableCell className="text-right px-10">
-                                <DropdownMenu onOpenChange={(open) => !open && recoveryProtocol()}>
+                                <DropdownMenu onOpenChange={(open) => !open && erpRecoveryProtocol()}>
                                   <DropdownMenuTrigger asChild>
                                     <Button variant="ghost" size="icon" className="h-9 w-9 rounded-xl opacity-0 group-hover:opacity-100 transition-all">
                                       <MoreVertical className="h-5 w-5 text-slate-400" />
@@ -465,17 +470,6 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
                                     <DropdownMenuItem onSelect={() => setSelectedVendorId(vendor.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-4 w-4" /> View Vendor</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => handleEdit(vendor)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Edit2 className="h-4 w-4" /> Edit Vendor</DropdownMenuItem>
                                     <DropdownMenuSeparator />
-                                    {vendor.status === 'On Hold' ? (
-                                      <DropdownMenuItem onSelect={() => handleStatusChange(vendor, 'Active')} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-emerald-600"><CheckCircle2 className="h-4 w-4" /> Release Hold</DropdownMenuItem>
-                                    ) : (
-                                      <DropdownMenuItem onSelect={() => handleStatusChange(vendor, 'On Hold')} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-amber-600"><Timer className="h-4 w-4" /> Hold Vendor</DropdownMenuItem>
-                                    )}
-                                    {vendor.status === 'Inactive' ? (
-                                      <DropdownMenuItem onSelect={() => handleStatusChange(vendor, 'Active')} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-blue-600"><Zap className="h-4 w-4" /> Reactivate Vendor</DropdownMenuItem>
-                                    ) : (
-                                      <DropdownMenuItem onSelect={() => handleStatusChange(vendor, 'Inactive')} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-slate-500"><Archive className="h-4 w-4" /> Mark Inactive</DropdownMenuItem>
-                                    )}
-                                    <DropdownMenuSeparator />
                                     <DropdownMenuItem onSelect={() => handleOpenDelete(vendor)} className="text-[10px] font-bold uppercase py-3 gap-3 text-red-600 cursor-pointer"><Trash2 className="h-4 w-4" /> Delete Vendor</DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -483,14 +477,6 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
                           </TableRow>
                         );
                       })}
-                      {filteredVendors.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={5} className="h-64 text-center opacity-30">
-                            <Archive className="h-12 w-12 mx-auto mb-4" />
-                            <p className="text-xs font-bold uppercase">No Partners Discovered</p>
-                          </TableCell>
-                        </TableRow>
-                      )}
                   </TableBody>
                 </Table>
               </div>
@@ -525,7 +511,7 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
         </TabsContent>
       </Tabs>
 
-      <Sheet open={!!selectedVendorId && !isAddOpen} onOpenChange={(open) => { if (!open) { setSelectedVendorId(null); recoveryProtocol(); } }}>
+      <Sheet open={!!selectedVendorId && !isAddOpen} onOpenChange={(open) => { if (!open) { setSelectedVendorId(null); erpRecoveryProtocol(); } }}>
         <SheetContent className="sm:max-w-[800px] p-0 border-none shadow-2xl bg-white flex flex-col h-screen font-body overflow-hidden">
           {selectedVendorData && (
             <>
@@ -598,7 +584,7 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
         </SheetContent>
       </Sheet>
 
-      <Dialog open={isAddOpen} onOpenChange={(open) => { setIsAddOpen(open); if (!open) { resetForm(); recoveryProtocol(); } }}>
+      <Dialog open={isAddOpen} onOpenChange={(open) => { setIsAddOpen(open); if (!open) { resetForm(); erpRecoveryProtocol(); } }}>
         <DialogContent className="max-w-4xl h-[92vh] bg-white p-0 rounded-none flex flex-col gap-0 border-none">
           <DialogHeader className="p-8 bg-slate-50 border-b border-slate-100 shrink-0 flex flex-row justify-between items-center rounded-none shrink-0">
              <div className="flex items-center gap-4">
@@ -656,37 +642,12 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
         </DialogContent>
       </Dialog>
 
-      {/* STATUS CHANGE CONFIRMATION */}
-      <Dialog open={isConfirmStatusOpen} onOpenChange={(open) => { setIsConfirmOpen(open); if (!open) recoveryProtocol(); }}>
-        <DialogContent className="max-w-md bg-white border-none shadow-2xl p-0 rounded-none overflow-hidden">
-           <DialogHeader className="p-8 bg-[#001F3D] text-white flex flex-row items-center gap-4 rounded-none">
-              <Zap className="h-8 w-8 text-primary" />
-              <DialogTitle className="text-xl font-display font-black uppercase">Transition Confirmation</DialogTitle>
-           </DialogHeader>
-           <div className="p-10 space-y-6">
-              <div className="p-6 bg-slate-50 border border-slate-100 space-y-4">
-                 <div><span className="text-[8px] font-bold text-slate-400 uppercase block">Partner Node</span><p className="text-sm font-black text-[#001F3D] uppercase">{selectedVendorData?.name}</p></div>
-                 <div className="flex justify-between">
-                    <div><span className="text-[8px] font-bold text-slate-400 uppercase block">Current State</span><Badge variant="outline" className="text-[9px] font-bold uppercase">{selectedVendorData?.status}</Badge></div>
-                    <ChevronRight className="h-4 w-4 text-slate-300 self-end" />
-                    <div className="text-right"><span className="text-[8px] font-bold text-slate-400 uppercase block">Target State</span><Badge className="bg-primary text-white border-none text-[9px] font-bold uppercase">{targetStatus}</Badge></div>
-                 </div>
-              </div>
-              <p className="text-xs font-medium text-slate-500 leading-relaxed uppercase">Authorize the state transition for this identity node within the ecosystem?</p>
-              <div className="flex gap-4">
-                 <Button variant="ghost" className="flex-1 rounded-none h-12 uppercase font-bold text-[10px]" onClick={() => setIsConfirmOpen(false)}>Abort</Button>
-                 <Button className="flex-1 bg-[#001F3D] text-white rounded-none h-12 uppercase font-bold text-[10px] shadow-xl" onClick={confirmStatusUpdate}>Authorize</Button>
-              </div>
-           </div>
-        </DialogContent>
-      </Dialog>
-
       {/* SECURE DELETE DIALOG */}
-      <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => { setIsDeleteDialogOpen(open); if (!open) { setVendorToDelete(null); recoveryProtocol(); } }}>
+      <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => { setIsDeleteDialogOpen(open); if (!open) { setVendorToDelete(null); erpRecoveryProtocol(); } }}>
         <DialogContent className="max-w-md bg-white border-none shadow-2xl p-0 overflow-hidden rounded-none">
-           <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 rounded-none shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
+           <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-4 rounded-none shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
               {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
-              <div><DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle><DialogDescription className="text-white/40 font-bold uppercase text-[9px] tracking-widest mt-1">Institutional Data Protection Protocol</DialogDescription></div>
+              <div><DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">{deleteStep === 3 ? 'FINAL DESTRUCTION' : 'SECURITY AUTH'}</DialogTitle><DialogDescription className="text-white/40 font-bold uppercase text-[9px] tracking-widest mt-1">Institutional Data Protection Protocol</DialogDescription></div>
            </DialogHeader>
            <div className="p-10 space-y-10">
               {deleteStep === 1 && (
@@ -698,9 +659,8 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
                         <p className="text-xs font-bold text-slate-500 uppercase tracking-tighter">ID: {vendorToDelete?.id}</p>
                       </div>
                    </div>
-                   <p className="text-sm font-medium text-slate-600 leading-relaxed">You are attempting to purge a supply chain node. This action is irreversible. Please verify your identity before continuing.</p>
                    <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Abort Protocol</Button>
+                      <Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button>
                       <Button className="flex-1 bg-[#001F3D] text-white rounded-none h-14 font-black uppercase text-[10px] shadow-xl" onClick={() => setDeleteStep(2)}>Execute Verification</Button>
                    </div>
                 </div>
@@ -710,24 +670,23 @@ export function VendorManagement({ vendors, billing, orders, machines, users, on
                    <div className="space-y-3">
                       <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">Identity Security Key (Password)</Label>
                       <div className="relative">
-                        <Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em]" placeholder="••••••••" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} />
+                        <Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em] focus-visible:ring-primary/20" placeholder="••••••••" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} autoComplete="new-password" />
                         <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 hover:text-[#001F3D]">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                       </div>
                    </div>
-                   <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 font-black uppercase text-[10px]" onClick={() => setDeleteStep(1)}>Protocol Back</Button>
-                      <Button disabled={isVerifyingPassword || !passwordAttempt} className="flex-1 bg-blue-600 text-white h-14 font-black uppercase text-[10px] shadow-xl" onClick={handleVerifyPassword}>
-                        {isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Authenticate Node'}
-                      </Button>
-                   </div>
+                   <Button disabled={isVerifyingPassword} className="w-full h-14 bg-slate-900 text-white rounded-none uppercase font-bold" onClick={handleVerifyPassword}>
+                      {isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Authenticate Node'}
+                   </Button>
                 </div>
               )}
               {deleteStep === 3 && (
                 <div className="space-y-10 text-center animate-in zoom-in-95 duration-500">
-                   <p className="text-lg font-bold text-slate-900 uppercase tracking-tight leading-snug">Confirm permanent destruction of this Partner node?</p>
+                   <p className="text-lg font-bold text-slate-900 uppercase">Confirm permanent destruction?</p>
                    <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsDeleteDialogOpen(false)}>Cancel Deletion</Button>
-                      <Button className="flex-1 bg-red-600 text-white h-14 font-black uppercase text-[10px] shadow-2xl shadow-red-600/30" onClick={handleFinalDelete}>Destroy Node</Button>
+                      <Button variant="ghost" className="flex-1 h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsDeleteDialogOpen(false)}>Cancel</Button>
+                      <Button disabled={isDeleting} className="flex-1 bg-red-600 text-white h-14 font-black uppercase text-[10px] shadow-2xl" onClick={handleFinalDelete}>
+                         {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Destroy Node'}
+                      </Button>
                    </div>
                 </div>
               )}

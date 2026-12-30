@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo } from 'react';
@@ -25,13 +26,28 @@ import {
   LayoutGrid,
   Zap,
   Trash2,
-  FileText
+  FileText,
+  RotateCcw,
+  ShieldCheck,
+  CheckCircle2,
+  X,
+  ArrowRight
 } from 'lucide-react';
 import { AuditLog } from '@/lib/types';
-import { cn } from '@/lib/utils';
-import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
-import { collection, query, orderBy, limit } from 'firebase/firestore';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
+import { useFirestore, useCollection, useMemoFirebase, useFirebase } from '@/firebase';
+import { collection, query, orderBy, limit, doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { format, isValid } from 'date-fns';
+import { useToast } from '@/hooks/use-toast';
+import { 
+  Dialog, 
+  DialogContent, 
+  DialogHeader, 
+  DialogTitle, 
+  DialogDescription,
+  DialogFooter
+} from '@/components/ui/dialog';
+import { logUserActivity } from '@/firebase/audit-logs';
 
 /**
  * Institutional Date Parser
@@ -55,8 +71,20 @@ function formatLogDate(ts: any, pattern: string) {
 
 export function UserLogs() {
   const db = useFirestore();
+  const { user: authUser } = useFirebase();
+  const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [severityFilter, setSeverityFilter] = useState('ALL');
+  
+  // Restore State
+  const [restoreTarget, setRestoreTarget] = useState<AuditLog | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
+
+  // Identity Check
+  const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db]);
+  const { data: users } = useCollection<any>(usersQuery);
+  const currentUserNode = useMemo(() => users?.find(u => u.id === authUser?.uid), [users, authUser]);
+  const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
 
   const logsQuery = useMemoFirebase(() => 
     query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), limit(1000)),
@@ -81,10 +109,48 @@ export function UserLogs() {
     return {
       total: filteredLogs.length,
       updates: filteredLogs.filter(l => l.action.includes('UPDATE') || l.action.includes('CREATE')).length,
-      deletions: filteredLogs.filter(l => l.action.includes('DELETE') || l.action.includes('PURGE')).length,
+      deletions: filteredLogs.filter(l => l.action === 'DELETE').length,
       alerts: filteredLogs.filter(l => (l as any).severity === 'ALERT').length
     };
   }, [filteredLogs]);
+
+  const handleExecuteRestore = async () => {
+    if (!restoreTarget || !restoreTarget.sourceCollection || !restoreTarget.deletedData || !restoreTarget.recordId) return;
+    
+    setIsRestoring(true);
+    try {
+      // 1. Restore the original record
+      const targetRef = doc(db, restoreTarget.sourceCollection, restoreTarget.recordId);
+      await setDoc(targetRef, restoreTarget.deletedData, { merge: true });
+
+      // 2. Mark the log as restored
+      const logRef = doc(db, 'audit_logs', restoreTarget.id);
+      await updateDoc(logRef, {
+        isRestored: true,
+        restoredBy: currentUserNode?.name || 'Admin',
+        restoredAt: serverTimestamp()
+      });
+
+      // 3. Log the restoration event
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: restoreTarget.module || 'System',
+        action: 'RESTORE',
+        recordId: restoreTarget.recordId,
+        details: `Restored deleted record back to ${restoreTarget.sourceCollection} collection.`,
+        severity: 'INFO'
+      });
+
+      toast({ title: "Fidelity Restored", description: `Record ${restoreTarget.recordId} has been recovered.` });
+      setRestoreTarget(null);
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Restoration Failed", description: err.message });
+    } finally {
+      setIsRestoring(false);
+      erpRecoveryProtocol();
+    }
+  };
 
   const exportCSV = () => {
     const headers = ["Timestamp", "User", "Action", "Module", "Record ID", "Severity", "Details"];
@@ -106,8 +172,8 @@ export function UserLogs() {
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-700 font-body pb-20">
-      <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-2">
+    <div className="space-y-8 animate-in fade-in duration-700 font-body pb-20 overflow-x-hidden">
+      <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-3 text-primary font-bold text-xs uppercase tracking-[0.3em]">
             <History className="h-4 w-4" />
@@ -120,7 +186,7 @@ export function UserLogs() {
         </Button>
       </header>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 px-1">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 px-4">
         {[
           { label: 'Total Logs', val: kpis.total, color: 'text-[#001F3D]', bg: 'bg-slate-50' },
           { label: 'Updates / Creates', val: kpis.updates, color: 'text-blue-600', bg: 'bg-blue-50' },
@@ -134,7 +200,7 @@ export function UserLogs() {
         ))}
       </div>
 
-      <Card className="overflow-hidden border-slate-200 bg-white shadow-2xl rounded-[2rem]">
+      <Card className="overflow-hidden border-slate-200 bg-white shadow-2xl rounded-[2rem] mx-4">
         <div className="p-8 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row items-center gap-6">
           <div className="relative flex-1 w-full">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
@@ -161,7 +227,7 @@ export function UserLogs() {
         </div>
 
         <div className="overflow-x-auto">
-          <Table>
+          <Table className="min-w-[1200px]">
             <TableHeader className="bg-slate-50/50 border-b border-slate-100">
               <TableRow>
                 <TableHead className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 w-48">Timestamp Node</TableHead>
@@ -169,12 +235,13 @@ export function UserLogs() {
                 <TableHead className="text-[10px] font-black uppercase text-slate-400 w-48">Action / Module</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-center w-32">Severity</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-slate-400">Technical Details</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-slate-400 text-right px-8 w-32">Record ID</TableHead>
+                <TableHead className="text-[10px] font-black uppercase text-slate-400 text-center w-32">Record ID</TableHead>
+                <TableHead className="text-[10px] font-black uppercase text-right px-8 w-40">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredLogs.map((log, idx) => (
-                <TableRow key={log.id || idx} className="h-20 border-b border-slate-50 hover:bg-slate-50/30 transition-all">
+                <TableRow key={log.id || idx} className="h-20 border-b border-slate-50 hover:bg-slate-50/30 transition-all group">
                   <TableCell className="px-8">
                     <div className="flex flex-col">
                       <span className="text-[11px] font-bold text-slate-600">{formatLogDate(log.timestamp, 'dd MMM yyyy')}</span>
@@ -190,24 +257,44 @@ export function UserLogs() {
                   <TableCell>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-[11px] font-black text-[#001F3D] uppercase tracking-tight">{log.action}</span>
-                      <span className="text-[8px] text-slate-400 font-bold uppercase tracking-widest">{(log as any).module || '---'}</span>
+                      <span className="text-[8px] text-slate-400 font-bold uppercase tracking-widest">{log.module || '---'}</span>
                     </div>
                   </TableCell>
                   <TableCell className="text-center">
                     <Badge className={cn(
                       "text-[8px] font-black uppercase px-3 py-1 rounded-none",
-                      (log as any).severity === 'ALERT' ? "bg-red-600 text-white" :
-                      (log as any).severity === 'WARNING' ? "bg-amber-50 text-white" :
+                      log.severity === 'ALERT' ? "bg-red-600 text-white" :
+                      log.severity === 'WARNING' ? "bg-amber-100 text-amber-800 border border-amber-200" :
                       "bg-slate-100 text-slate-400"
                     )}>
-                      {(log as any).severity || 'INFO'}
+                      {log.severity || 'INFO'}
                     </Badge>
                   </TableCell>
                   <TableCell>
                     <p className="text-[10px] text-slate-500 font-medium leading-relaxed max-w-md line-clamp-1 italic">{(log.details || '').replace(/^"(.*)"$/, '$1')}</p>
                   </TableCell>
-                  <TableCell className="text-right px-8">
+                  <TableCell className="text-center">
                     <span className="font-code text-[10px] font-bold text-primary uppercase">{log.recordId || '---'}</span>
+                  </TableCell>
+                  <TableCell className="text-right px-8">
+                     {log.action === 'DELETE' && isMasterAdmin && (
+                       <div className="flex justify-end">
+                         {log.isRestored ? (
+                           <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[8px] font-black uppercase px-3 py-1 gap-1">
+                             <CheckCircle2 className="h-2.5 w-2.5" /> RESTORED
+                           </Badge>
+                         ) : log.deletedData ? (
+                           <Button 
+                             onClick={() => setRestoreTarget(log)}
+                             className="h-8 bg-[#001F3D] hover:bg-black text-white text-[8px] font-black uppercase tracking-widest gap-2 px-4 rounded-lg shadow-lg"
+                           >
+                             <RotateCcw className="h-3 w-3" /> RESTORE
+                           </Button>
+                         ) : (
+                           <span className="text-[8px] font-bold text-slate-300 uppercase italic">No Snapshot</span>
+                         )}
+                       </div>
+                     )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -215,6 +302,47 @@ export function UserLogs() {
           </Table>
         </div>
       </Card>
+
+      {/* RESTORE CONFIRMATION DIALOG */}
+      <Dialog open={!!restoreTarget} onOpenChange={(o) => !o && setRestoreTarget(null)}>
+        <DialogContent className="max-w-md bg-white border-none shadow-2xl rounded-none p-0 overflow-hidden">
+           <DialogHeader className="p-10 bg-[#001F3D] text-white flex flex-row items-center gap-6">
+              <div className="p-3 bg-white/10 rounded-2xl">
+                 <RotateCcw className="h-10 w-10 text-primary" />
+              </div>
+              <div>
+                 <DialogTitle className="text-2xl font-display font-black uppercase tracking-tight">Recovery Protocol</DialogTitle>
+                 <DialogDescription className="text-white/40 font-bold uppercase text-[9px] tracking-widest mt-1">Identity Restoration Hub</DialogDescription>
+              </div>
+           </DialogHeader>
+
+           <div className="p-10 space-y-8">
+              <div className="p-6 bg-slate-50 border border-slate-100 rounded-none space-y-2">
+                 <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Target Document</p>
+                 <div className="flex items-center justify-between">
+                    <h4 className="text-xl font-display font-black text-[#001F3D] uppercase">#{restoreTarget?.recordId}</h4>
+                    <Badge variant="outline" className="text-[8px] font-bold uppercase border-slate-200 text-slate-400">{restoreTarget?.module}</Badge>
+                 </div>
+              </div>
+              
+              <p className="text-sm font-medium text-slate-600 leading-relaxed uppercase">
+                Authorize the restoration of this node back to the <b>{restoreTarget?.sourceCollection}</b> master ledger? This will overwrite any existing record with the same identity.
+              </p>
+
+              <div className="flex gap-4">
+                 <Button variant="ghost" disabled={isRestoring} className="flex-1 h-14 rounded-none font-black uppercase text-[10px] text-slate-400" onClick={() => setRestoreTarget(null)}>Abort</Button>
+                 <Button 
+                   disabled={isRestoring}
+                   className="flex-1 bg-[#001F3D] text-white rounded-none h-14 font-black uppercase text-[10px] shadow-xl flex gap-3"
+                   onClick={handleExecuteRestore}
+                 >
+                    {isRestoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                    Confirm Restore
+                 </Button>
+              </div>
+           </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

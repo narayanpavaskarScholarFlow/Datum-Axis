@@ -30,10 +30,11 @@ import {
   EyeOff,
   AlertTriangle,
   ShieldCheck,
-  Zap
+  Zap,
+  Loader2
 } from 'lucide-react';
 import { ProductMaster, Vendor, Machine, SystemUser, BillingRecord, Order } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { 
   Dialog, 
   DialogContent, 
@@ -61,12 +62,18 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator
 } from '@/components/ui/dropdown-menu';
+import { useFirestore, deleteDocumentNonBlocking } from '@/firebase';
+import { doc } from 'firebase/firestore';
+import { logUserActivity } from '@/firebase/audit-logs';
+import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
 
 const ONBOARDING_STEPS = [
   { id: 1, label: 'Business Unit', icon: Building2, desc: 'Identify Entity' },
   { id: 2, label: 'Product Info', icon: Box, desc: 'Classify Output' },
   { id: 3, label: 'Engineering', icon: Ruler, desc: 'Technical Specs' },
 ];
+
+const IMAGE_SIZE_LIMIT = 200000;
 
 interface ProductRegistryProps {
   products: ProductMaster[];
@@ -91,6 +98,7 @@ export function ProductRegistry({
   onSaveProduct,
   onDeleteProduct
 }: ProductRegistryProps) {
+  const db = useFirestore();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -103,6 +111,8 @@ export function ProductRegistry({
   const [passwordAttempt, setPasswordAttempt] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [productToDelete, setProductToDelete] = useState<ProductMaster | null>(null);
+  const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const [formData, setFormData] = useState<Partial<ProductMaster>>({
     id: '', code: '', name: '', description: '', hsn: '', gstRate: 18, uom: 'Nos', saleRate: 0, purchaseRate: 0,
@@ -114,6 +124,8 @@ export function ProductRegistry({
     marginPercent: 0, annualRequirement: 0, targetIndustry: '', competitorProducts: '', competitorPrice: 0,
     forecastGrowth: '', outsourcedPercent: 0, annualOutsourcingValue: 0, outsourcingReason: [], bom: [], imageUrls: []
   });
+
+  const currentUserRecord = useMemo(() => users.find(u => u.id === currentUser || u.name === currentUser), [users, currentUser]);
 
   const filteredProducts = useMemo(() => {
     return (products || []).filter(p => (
@@ -167,37 +179,59 @@ export function ProductRegistry({
   };
 
   const handleVerifyPassword = () => {
-    const isMasterAdmin = currentUser?.toLowerCase() === 'master admin' || currentUser === 'admin-master-node';
-    const currentUserRecord = users.find(u => u.id === currentUser || u.name === currentUser);
-    
-    let isMatch = false;
-    if (isMasterAdmin) {
-      isMatch = passwordAttempt === 'admin123';
-    } else if (currentUserRecord) {
-      isMatch = currentUserRecord.password === passwordAttempt;
-    }
-
-    if (isMatch) {
-      if (hasDependencies) {
-        toast({
-          variant: "destructive",
-          title: "Protocol Blocked",
-          description: "This product node is linked to active business records. Integrity rules prevent deletion."
-        });
-        setIsDeleteDialogOpen(false);
-      } else {
-        setDeleteStep(3);
+    setIsVerifyingPassword(true);
+    setTimeout(() => {
+      const isMasterAdmin = currentUser?.toLowerCase() === 'master admin' || currentUser === 'admin-master-node';
+      
+      let isMatch = false;
+      if (isMasterAdmin) {
+        isMatch = passwordAttempt === 'admin123';
+      } else if (currentUserRecord) {
+        isMatch = currentUserRecord.password === passwordAttempt;
       }
-    } else {
-      toast({ variant: "destructive", title: "Authentication Failed", description: "Incorrect Identity Security Key." });
-    }
+
+      if (isMatch) {
+        if (hasDependencies) {
+          toast({
+            variant: "destructive",
+            title: "Protocol Blocked",
+            description: "Linked financial transactions prevent deletion."
+          });
+          setIsDeleteDialogOpen(false);
+        } else {
+          setDeleteStep(3);
+        }
+      } else {
+        toast({ variant: "destructive", title: "Auth Failed" });
+      }
+      setIsVerifyingPassword(false);
+    }, 800);
   };
 
-  const handleFinalDelete = () => {
-    if (productToDelete) {
-      onDeleteProduct(productToDelete.id);
+  const handleFinalDelete = async () => {
+    if (!productToDelete) return;
+    setIsDeleting(true);
+    try {
+      // LOG BEFORE DELETE
+      logUserActivity(db, {
+        userName: currentUserRecord?.name || 'Admin',
+        userRole: currentUserRecord?.role || 'Personnel',
+        module: 'Products',
+        action: 'DELETE',
+        recordId: productToDelete.id,
+        details: `Purged product node: ${productToDelete.name}`,
+        severity: 'WARNING',
+        sourceCollection: 'products',
+        deletedData: productToDelete
+      });
+
+      await deleteDocumentNonBlocking(doc(db, 'products', productToDelete.id));
+      toast({ title: "Product Purged" });
       setIsDeleteDialogOpen(false);
       setProductToDelete(null);
+    } finally {
+      setIsDeleting(false);
+      erpRecoveryProtocol();
     }
   };
 
@@ -207,7 +241,7 @@ export function ProductRegistry({
 
   const handleFinishWizard = () => {
     if (!formData.name || !formData.code) { 
-      toast({ variant: "destructive", title: "Protocol Refused", description: "Name and Code are mandatory." }); 
+      toast({ variant: "destructive", title: "Validation Error" }); 
       return; 
     }
     const finalProduct = { ...formData, id: formData.id || `PROD-${Date.now()}`, updatedAt: new Date().toISOString() } as ProductMaster;
@@ -253,10 +287,8 @@ export function ProductRegistry({
                <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
                  <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">Drawing Number</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold" value={formData.drawingNumber ?? ''} onChange={(e) => handleUpdateField('drawingNumber', e.target.value)} /></div>
                  <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">Revision</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold" value={formData.revisionNumber ?? '00'} onChange={(e) => handleUpdateField('revisionNumber', e.target.value)} /></div>
-                 <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">Material Spec</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold" value={formData.material ?? ''} onChange={(e) => handleUpdateField('material', e.target.value)} /></div>
-                 <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">Tolerance Code</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold" value={formData.tolerance ?? ''} onChange={(e) => handleUpdateField('tolerance', e.target.value)} /></div>
+                 <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">Sale Rate (₹)</Label><Input type="number" className="h-12 bg-slate-50 border-none rounded-none font-bold" value={formData.saleRate ?? 0} onChange={(e) => handleUpdateField('saleRate', parseFloat(e.target.value))} /></div>
                  <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">HSN/SAC Node</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold font-code" value={formData.hsn ?? ''} onChange={(e) => handleUpdateField('hsn', e.target.value)} /></div>
-                 <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-500">Unit of Measure (UOM)</Label><Input className="h-12 bg-slate-50 border-none rounded-none font-bold" value={formData.uom ?? 'Nos'} onChange={(e) => handleUpdateField('uom', e.target.value)} /></div>
                </div>
             </Card>
           </div>
@@ -308,7 +340,7 @@ export function ProductRegistry({
                   <TableCell className="text-right"><span className="font-display font-black text-xl text-[#001F3D]">₹ {p.saleRate?.toLocaleString()}</span></TableCell>
                   <TableCell className="text-center"><Badge className={cn("text-[9px] font-black uppercase px-6 py-2 rounded-none", p.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-400')}>{p.status}</Badge></TableCell>
                   <TableCell className="text-right px-10">
-                    <DropdownMenu>
+                    <DropdownMenu modal={false} onOpenChange={(o) => !o && erpRecoveryProtocol()}>
                       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-10 w-10 rounded-none"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100">
                         <DropdownMenuItem onSelect={() => setSelectedProductId(p.id)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Eye className="h-4 w-4" /> Profile</DropdownMenuItem>
@@ -373,7 +405,7 @@ export function ProductRegistry({
 
       <Dialog open={isDeleteDialogOpen} onOpenChange={(open) => {
         setIsDeleteDialogOpen(open);
-        if (!open) { setProductToDelete(null); setDeleteStep(1); setPasswordAttempt(''); setShowDeletePassword(false); }
+        if (!open) { setProductToDelete(null); setDeleteStep(1); setPasswordAttempt(''); setShowDeletePassword(false); erpRecoveryProtocol(); }
       }}>
         <DialogContent className="max-w-md bg-white border-none shadow-2xl p-0 overflow-hidden rounded-none">
            <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6 rounded-none shrink-0", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
@@ -390,9 +422,9 @@ export function ProductRegistry({
                         <p className="text-xs font-bold text-slate-500 uppercase tracking-tighter">Code: {productToDelete?.code}</p>
                       </div>
                    </div>
-                   <p className="text-sm font-medium text-slate-600 leading-relaxed">You are attempting to purge a product node from the master registry. This action is irreversible. Please verify your identity.</p>
+                   <p className="text-sm font-medium text-slate-600 leading-relaxed">You are attempting to purge a product node from the master registry. This action is irreversible.</p>
                    <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Abort Protocol</Button>
+                      <Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px]" onClick={() => setIsDeleteDialogOpen(false)}>Abort</Button>
                       <Button className="flex-1 bg-[#001F3D] text-white rounded-none h-14 font-black uppercase text-[10px] shadow-xl" onClick={() => setDeleteStep(2)}>Execute Verification</Button>
                    </div>
                 </div>
@@ -402,22 +434,23 @@ export function ProductRegistry({
                    <div className="space-y-3">
                       <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">Identity Security Key (Password)</Label>
                       <div className="relative">
-                        <Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em]" placeholder="••••••••" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} />
+                        <Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold tracking-[0.5em]" placeholder="••••••••" value={passwordAttempt} onChange={(e) => setPasswordAttempt(e.target.value)} autoComplete="new-password" />
                         <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 hover:text-[#001F3D]">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                       </div>
                    </div>
-                   <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 font-black uppercase text-[10px]" onClick={() => setDeleteStep(1)}>Protocol Back</Button>
-                      <Button className="flex-1 bg-blue-600 text-white h-14 font-black uppercase text-[10px] shadow-xl" onClick={handleVerifyPassword}>Authenticate Node</Button>
-                   </div>
+                   <Button disabled={isVerifyingPassword} className="w-full h-14 bg-slate-900 text-white rounded-none uppercase font-bold" onClick={handleVerifyPassword}>
+                      {isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Authenticate Node'}
+                   </Button>
                 </div>
               )}
               {deleteStep === 3 && (
                 <div className="space-y-10 text-center animate-in zoom-in-95 duration-500">
-                   <p className="text-lg font-bold text-slate-900 uppercase tracking-tight leading-snug">Confirm permanent destruction of this product node?</p>
+                   <p className="text-lg font-bold text-slate-900 uppercase">Confirm permanent destruction?</p>
                    <div className="flex gap-4">
-                      <Button variant="ghost" className="flex-1 h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsDeleteDialogOpen(false)}>Cancel Deletion</Button>
-                      <Button className="flex-1 bg-red-600 text-white h-14 font-black uppercase text-[10px] shadow-2xl shadow-red-600/30" onClick={handleFinalDelete}>Destroy Node</Button>
+                      <Button variant="ghost" className="flex-1 h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsDeleteDialogOpen(false)}>Cancel</Button>
+                      <Button disabled={isDeleting} className="flex-1 bg-red-600 text-white h-14 font-black uppercase text-[10px] shadow-2xl" onClick={handleFinalDelete}>
+                         {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Destroy Node'}
+                      </Button>
                    </div>
                 </div>
               )}

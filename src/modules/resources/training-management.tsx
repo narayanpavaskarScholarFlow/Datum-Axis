@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo } from 'react';
@@ -31,7 +32,8 @@ import {
   Youtube,
   Link as LinkIcon,
   HelpCircle,
-  X
+  X,
+  Loader2
 } from 'lucide-react';
 import { 
   Dialog, 
@@ -50,6 +52,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { DeleteConfirmModal } from '@/components/ui/delete-confirm-modal';
 import { useFirestore } from '@/firebase';
 import { logUserActivity } from '@/firebase/audit-logs';
+import { doc } from 'firebase/firestore';
 
 interface TrainingManagementProps {
   trainings: Training[];
@@ -84,7 +87,7 @@ export function TrainingManagement({
 
   // Delete State
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [asgToDeleteId, setAsgToDeleteId] = useState<string | null>(null);
+  const [asgToDelete, setAsgToDelete] = useState<TrainingAssignment | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Form States
@@ -194,24 +197,26 @@ export function TrainingManagement({
   };
 
   const handleConfirmDeleteAsg = async () => {
-    if (!asgToDeleteId) return;
+    if (!asgToDelete || !asgToDelete.id) return;
     setIsDeleting(true);
     try {
-      onDeleteAssignment(asgToDeleteId);
-      
+      // LOG BEFORE DELETE
       logUserActivity(db, {
-        userName: currentUserData?.name,
-        userRole: currentUserData?.role,
+        userName: currentUserData?.name || 'Admin',
+        userRole: currentUserData?.role || 'Personnel',
         module: 'Training Hub',
-        action: 'DELETE_ASSIGNMENT',
-        recordId: asgToDeleteId,
-        details: 'Revoked training assignment node.',
-        severity: 'WARNING'
+        action: 'DELETE',
+        recordId: asgToDelete.id,
+        details: `Revoked training assignment: ${asgToDelete.trainingTitle} for ${asgToDelete.userName}`,
+        severity: 'WARNING',
+        sourceCollection: 'training_assignments',
+        deletedData: asgToDelete
       });
 
+      onDeleteAssignment(asgToDelete.id);
       toast({ title: "Assignment Revoked" });
       setIsDeleteModalOpen(false);
-      setAsgToDeleteId(null);
+      setAsgToDelete(null);
     } finally {
       setIsDeleting(false);
       erpRecoveryProtocol();
@@ -219,7 +224,7 @@ export function TrainingManagement({
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-1000">
+    <div className="space-y-6 animate-in fade-in duration-1000 px-2">
       <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 px-2">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 text-primary font-bold text-[9px] uppercase tracking-[0.3em]">
@@ -276,9 +281,9 @@ export function TrainingManagement({
 
       <Card className="overflow-hidden border-slate-200/60 bg-white shadow-xl rounded-[1.5rem]">
         <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row items-center gap-4 bg-slate-50/50">
-          <div className="relative w-full md:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-            <Input placeholder="Filter matrix..." className="pl-9 h-10 bg-white border-slate-200 text-xs font-bold uppercase" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+          <div className="relative w-full md:w-64 group">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 group-focus-within:text-primary transition-colors" />
+            <Input placeholder="Filter matrix..." className="pl-9 h-10 bg-white border-slate-200 text-xs font-bold uppercase shadow-sm" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
           </div>
         </div>
 
@@ -323,7 +328,7 @@ export function TrainingManagement({
                         variant="ghost" 
                         size="icon" 
                         className="h-8 w-8 text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100" 
-                        onClick={() => { setAsgToDeleteId(asg.id); setIsDeleteModalOpen(true); }}
+                        onClick={() => { setAsgToDelete(asg); setIsDeleteModalOpen(true); }}
                        >
                         <Trash2 className="h-3.5 w-3.5" />
                        </Button>

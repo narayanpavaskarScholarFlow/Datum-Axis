@@ -1,3 +1,4 @@
+
 'use client';
 /**
  * @fileOverview Institutional Audit Logging Node
@@ -15,6 +16,9 @@ export interface UserActivityLog {
   recordId?: string;
   details?: string;
   severity: LogSeverity;
+  sourceCollection?: string; // e.g., 'customers'
+  deletedData?: any; // Full snapshot for RESTORE protocol
+  isRestored?: boolean;
 }
 
 /**
@@ -24,11 +28,18 @@ export interface UserActivityLog {
 export async function logUserActivity(db: Firestore, log: UserActivityLog) {
   try {
     if (!db) return;
-    // Non-blocking call: we don't await this in the UI thread
-    addDoc(collection(db, 'audit_logs'), {
+    
+    const finalLog = {
       ...log,
       timestamp: serverTimestamp()
-    });
+    };
+
+    if (log.action === 'DELETE') {
+      finalLog.isRestored = false;
+    }
+
+    // Non-blocking call: we don't await this in the UI thread
+    addDoc(collection(db, 'audit_logs'), finalLog);
   } catch (error) {
     console.warn('[AUDIT_PROTOCOL_FAILURE]', error);
   }
