@@ -44,7 +44,8 @@ import {
   Fingerprint,
   Eye,
   EyeOff,
-  Hash
+  Hash,
+  RefreshCw
 } from 'lucide-react';
 import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel } from '@/lib/types';
 import { cn, generateShortCode, erpRecoveryProtocol } from '@/lib/utils';
@@ -114,6 +115,7 @@ export function CustomerOrders({
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
 
   const currentUserNode = useMemo(() => users.find(u => u.id === currentUser), [users, currentUser]);
 
@@ -234,10 +236,14 @@ export function CustomerOrders({
   };
 
   const handleVerifyPassword = () => {
-    const isMasterAdmin = currentUser?.toLowerCase() === 'master admin' || currentUser === 'admin-master-node';
-    let isMatch = isMasterAdmin ? passwordAttempt.trim() === 'admin123' : users.find(u => u.name === currentUser)?.password === passwordAttempt.trim();
-    if (isMatch) setDeleteStep(3);
-    else toast({ variant: "destructive", title: "Authentication Failed", description: "Incorrect Password" });
+    setIsVerifyingPassword(true);
+    setTimeout(() => {
+      const isMasterAdmin = currentUser?.toLowerCase() === 'master admin' || currentUser === 'admin-master-node';
+      let isMatch = isMasterAdmin ? passwordAttempt.trim() === 'admin123' : users.find(u => u.name === currentUser)?.password === passwordAttempt.trim();
+      if (isMatch) setDeleteStep(3);
+      else toast({ variant: "destructive", title: "Authentication Failed", description: "Incorrect Password" });
+      setIsVerifyingPassword(false);
+    }, 800);
   };
 
   const handleFinalDelete = async () => {
@@ -280,6 +286,15 @@ export function CustomerOrders({
       attachments: { gstCert: '', panCard: '', tradeLicense: '', nda: '' }
     });
   };
+
+  const FormFieldRow = ({ label, required, children }: { label: string, required?: boolean, children: React.ReactNode }) => (
+    <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-4 py-2 border-b border-slate-50 last:border-0 min-h-[64px]">
+      <Label className="text-[13px] text-slate-500 font-bold uppercase tracking-widest md:col-span-4">
+        {label}{required && <span className="text-red-500 ml-1">*</span>}
+      </Label>
+      <div className="md:col-span-8">{children}</div>
+    </div>
+  );
 
   return (
     <div className="space-y-8 animate-in fade-in duration-700 font-body">
