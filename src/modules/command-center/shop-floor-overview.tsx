@@ -37,7 +37,8 @@ import {
   Archive,
   Search,
   Filter,
-  Truck
+  Truck,
+  Target
 } from 'lucide-react';
 import { Order, Machine, QualityReport, WorkLogEntry, InventoryItem, BillingRecord, PermissionLevel, SystemUser } from '@/lib/types';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
@@ -235,7 +236,7 @@ export function ShopFloorOverview({ orders, reports, logs, machines, inventory, 
       {/* 2. UPGRADED TOP 4 KPI CARDS */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 px-2">
          {[
-           { label: 'CUSTOMER PO VALUE', val: `₹ ${(stats.kpis.orderValue / 100000).toFixed(1)}L`, icon: ShoppingCart, sub: `${stats.workload.activeOrdersCount} Open Orders`, color: 'text-blue-600' },
+           { label: 'CUSTOMER PO / ORDER VALUE', val: `₹ ${(stats.kpis.orderValue / 100000).toFixed(1)}L`, icon: ShoppingCart, sub: `${stats.workload.activeOrdersCount} Open Orders`, color: 'text-blue-600' },
            { label: 'OUTSTANDING RECEIVABLES', val: `₹ ${(stats.financials.receivables / 100000).toFixed(1)}L`, icon: Receipt, sub: 'Live AR Balance', color: 'text-rose-600' },
            { label: 'MONTHLY PAYABLES', val: `₹ ${(stats.financials.payables / 100000).toFixed(1)}L`, icon: Truck, sub: 'Acc. Payable Node', color: 'text-amber-600' },
            { label: 'PRODUCTION VELOCITY', val: `${stats.kpis.onTimePercent}%`, icon: Target, sub: 'On-Time Fulfillment', color: 'text-emerald-600' },
@@ -286,14 +287,14 @@ export function ShopFloorOverview({ orders, reports, logs, machines, inventory, 
                           </div>
                           <Badge className={cn(
                             "text-[8px] font-black uppercase rounded-none px-2",
-                            m.load > 95 ? "bg-[#E10600] text-white" : m.load > 75 ? "bg-amber-500 text-white" : "bg-emerald-500 text-white"
+                            m.load > 95 ? "bg-[#E10600] text-white" : m.load > 75 ? "bg-amber-50 text-white" : "bg-emerald-50 text-white"
                           )}>{m.load}% LOAD</Badge>
                        </div>
                        <div className="space-y-4">
                           <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
                              <div className={cn(
                                "h-full rounded-full transition-all duration-1000",
-                               m.load > 95 ? "bg-[#E10600]" : m.load > 75 ? "bg-amber-500" : "bg-emerald-500"
+                               m.load > 95 ? "bg-[#E10600]" : m.load > 75 ? "bg-amber-50" : "bg-emerald-50"
                              )} style={{ width: `${m.load}%` }} />
                           </div>
                           <div className="flex justify-between items-center">
