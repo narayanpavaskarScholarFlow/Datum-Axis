@@ -31,7 +31,9 @@ import {
   ShieldCheck,
   CheckCircle2,
   X,
-  ArrowRight
+  ArrowRight,
+  Loader2,
+  Lock
 } from 'lucide-react';
 import { AuditLog } from '@/lib/types';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
@@ -84,7 +86,13 @@ export function UserLogs() {
   const usersQuery = useMemoFirebase(() => collection(db, 'users'), [db]);
   const { data: users } = useCollection<any>(usersQuery);
   const currentUserNode = useMemo(() => users?.find(u => u.id === authUser?.uid), [users, authUser]);
-  const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
+  
+  // Case-insensitive Admin Check for Restore Feature
+  const isAuthorizedToRestore = useMemo(() => {
+    if (!currentUserNode) return false;
+    if (currentUserNode.id === 'admin-master-node') return true;
+    return String(currentUserNode.role || '').toUpperCase().includes('ADMIN');
+  }, [currentUserNode]);
 
   const logsQuery = useMemoFirebase(() => 
     query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), limit(1000)),
@@ -235,8 +243,8 @@ export function UserLogs() {
                 <TableHead className="text-[10px] font-black uppercase text-slate-400 w-48">Action / Module</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-center w-32">Severity</TableHead>
                 <TableHead className="text-[10px] font-black uppercase text-slate-400">Technical Details</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-slate-400 text-center w-32">Record ID</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right px-8 w-40">Actions</TableHead>
+                <TableHead className="text-[10px] font-black uppercase text-center w-32">Record ID</TableHead>
+                <TableHead className="text-[10px] font-black uppercase text-right px-8 w-48">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -277,24 +285,36 @@ export function UserLogs() {
                     <span className="font-code text-[10px] font-bold text-primary uppercase">{log.recordId || '---'}</span>
                   </TableCell>
                   <TableCell className="text-right px-8">
-                     {log.action === 'DELETE' && isMasterAdmin && (
-                       <div className="flex justify-end">
-                         {log.isRestored ? (
-                           <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[8px] font-black uppercase px-3 py-1 gap-1">
-                             <CheckCircle2 className="h-2.5 w-2.5" /> RESTORED
-                           </Badge>
-                         ) : log.deletedData ? (
-                           <Button 
-                             onClick={() => setRestoreTarget(log)}
-                             className="h-8 bg-[#001F3D] hover:bg-black text-white text-[8px] font-black uppercase tracking-widest gap-2 px-4 rounded-lg shadow-lg"
-                           >
-                             <RotateCcw className="h-3 w-3" /> RESTORE
-                           </Button>
-                         ) : (
-                           <span className="text-[8px] font-bold text-slate-300 uppercase italic">No Snapshot</span>
-                         )}
-                       </div>
-                     )}
+                     <div className="flex justify-end gap-2">
+                       {log.action === 'DELETE' ? (
+                         <>
+                           {isAuthorizedToRestore ? (
+                             <>
+                               {log.isRestored ? (
+                                 <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[8px] font-black uppercase px-3 py-1 gap-1">
+                                   <CheckCircle2 className="h-2.5 w-2.5" /> RESTORED
+                                 </Badge>
+                               ) : log.deletedData ? (
+                                 <Button 
+                                   onClick={() => setRestoreTarget(log)}
+                                   className="h-8 bg-[#0B3B73] hover:bg-[#0B3B73]/90 text-white text-[8px] font-black uppercase tracking-widest gap-2 px-4 rounded shadow-lg transition-all"
+                                 >
+                                   <RotateCcw className="h-3 w-3" /> RESTORE
+                                 </Button>
+                               ) : (
+                                 <Badge variant="outline" className="bg-slate-50 text-slate-400 border-slate-200 text-[8px] font-black uppercase px-3 py-1">
+                                   NO SNAPSHOT
+                                 </Badge>
+                               )}
+                             </>
+                           ) : (
+                             <Lock className="h-3 w-3 text-slate-200" />
+                           )}
+                         </>
+                       ) : (
+                         <div className="w-4 h-4" /> 
+                       )}
+                     </div>
                   </TableCell>
                 </TableRow>
               ))}
