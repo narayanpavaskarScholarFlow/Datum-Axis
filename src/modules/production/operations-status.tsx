@@ -26,17 +26,21 @@ import {
   ArrowLeft,
   ShieldCheck,
   FileDown,
-  Send
+  Send,
+  Lock,
+  History,
+  ChevronDown
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Order, RoutingOperation, SystemUser, Machine, ChatRoom, ChatMessage, DropdownOption, UISettings } from '@/lib/types';
+import { Order, RoutingOperation, SystemUser, Machine, DropdownOption, UISettings, TaskHistoryEntry } from '@/lib/types';
 import { useFirestore, useDoc, setDocumentNonBlocking, useMemoFirebase, useCollection } from '@/firebase';
-import { doc, collection, increment, serverTimestamp } from 'firebase/firestore';
+import { doc, collection, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { DatePicker } from '@/components/ui/date-picker';
 import { parseISO, isValid, isAfter, format, isBefore, startOfDay } from 'date-fns';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 
 const INITIAL_STEPS = [
   "DFM Analysis",
@@ -108,6 +112,7 @@ export function OperationsStatus({
   
   const { data: orderData } = useDoc<Order>(orderDocRef);
   const operations = orderData?.routing || [];
+  const taskHistory = orderData?.taskHistory || [];
 
   const dropdownsQuery = useMemoFirebase(() => collection(db, 'dropdown_options'), [db]);
   const { data: allDropdowns } = useCollection<DropdownOption>(dropdownsQuery);
@@ -118,6 +123,13 @@ export function OperationsStatus({
       .sort((a,b) => a.displayOrder - b.displayOrder)
       .map(opt => opt.label);
   }, [allDropdowns]);
+
+  const isMatrixLocked = useMemo(() => {
+    if (!orderData) return false;
+    const isCompleted = orderData.status === 'Completed' || orderData.status === 'COMPLETED' || orderData.status === 'Delivered';
+    const isPendingRework = orderData.reworkApprovalStatus === 'PENDING';
+    return isCompleted || isPendingRework;
+  }, [orderData]);
 
   const summary = useMemo(() => {
     const today = new Date();
@@ -148,7 +160,7 @@ export function OperationsStatus({
   }, [orderData?.startDate, orderData?.endDate]);
 
   const handleUpdateOp = (idx: number, updates: Partial<RoutingOperation>) => {
-    if (readOnly || !orderData) return;
+    if (readOnly || isMatrixLocked || !orderData) return;
     const newRouting = [...operations];
     const opToUpdate = { ...newRouting[idx], ...updates };
 
@@ -177,7 +189,6 @@ export function OperationsStatus({
 
     let nextStatus = calculatedProgress === 100 ? 'Completed' : calculatedProgress > 0 ? 'Production' : 'Planning';
     
-    // RULE 1: Auto-Move to Completed when 100% Progress AND Sales Invoice exists
     if (calculatedProgress === 100 && orderData.invoiceId) {
       nextStatus = 'COMPLETED';
     }
@@ -198,7 +209,7 @@ export function OperationsStatus({
   };
 
   const handleAddOp = () => {
-    if (!newOpName || readOnly) return;
+    if (!newOpName || readOnly || isMatrixLocked) return;
     const woStartISO = woBoundaries.start?.toISOString().split('T')[0] || new Date().toISOString().split('T')[0];
     const newOp: RoutingOperation = { id: `OP-${Date.now()}`, name: newOpName, startDate: woStartISO, endDate: woStartISO, status: "Yet To Start", progress: 0, subTasks: [] };
     const newRouting = [...operations, newOp];
@@ -223,6 +234,42 @@ export function OperationsStatus({
     }
   };
 
+  const HistoryTable = ({ history }: { history: TaskHistoryEntry }) => (
+    <div className="border border-slate-200 rounded-2xl overflow-hidden mt-4 bg-slate-50/50">
+       <div className="p-4 bg-slate-100 flex justify-between items-center border-b border-slate-200">
+          <div className="space-y-1">
+             <span className="text-[10px] font-black uppercase text-slate-900 tracking-widest">{history.cycleLabel} — COMPLETED</span>
+             <p className="text-[8px] text-slate-400 font-bold uppercase tracking-tighter">Archived: {format(parseISO(history.archivedAt), 'dd MMM yyyy HH:mm')} • Reason: {history.reworkReason}</p>
+          </div>
+          <Badge className="bg-slate-900 text-white text-[8px] font-black uppercase rounded-none">ARCHIVE_NODE</Badge>
+       </div>
+       <Table>
+          <TableHeader className="bg-slate-50">
+             <TableRow className="hover:bg-transparent">
+                <TableHead className="px-6 py-4 text-[8px] font-black uppercase text-slate-400">Seq.</TableHead>
+                <TableHead className="text-[8px] font-black uppercase text-slate-400">Identity</TableHead>
+                <TableHead className="text-[8px] font-black uppercase text-slate-400">Personnel</TableHead>
+                <TableHead className="text-[8px] font-black uppercase text-slate-400 text-center">Yield</TableHead>
+                <TableHead className="text-[8px] font-black uppercase text-slate-400 text-center">Status</TableHead>
+             </TableRow>
+          </TableHeader>
+          <TableBody>
+             {history.tasks.map((op, idx) => (
+                <TableRow key={op.id} className="h-12 text-[10px] font-bold uppercase text-slate-500">
+                   <TableCell className="px-6 text-center text-slate-300">{(idx + 1).toString().padStart(2, '0')}</TableCell>
+                   <TableCell className="text-slate-900">{op.name}</TableCell>
+                   <TableCell>{op.responsiblePersonName || '---'}</TableCell>
+                   <TableCell className="text-center">{op.progress}%</TableCell>
+                   <TableCell className="text-center">
+                      <Badge variant="outline" className="text-[7px] font-black uppercase border-slate-200">{op.status}</Badge>
+                   </TableCell>
+                </TableRow>
+             ))}
+          </TableBody>
+       </Table>
+    </div>
+  );
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500 p-2 font-body overflow-x-hidden">
       <header className="flex flex-col md:flex-row justify-between items-center gap-6 no-print">
@@ -231,7 +278,7 @@ export function OperationsStatus({
           <div className="p-3 bg-[#001F3D] dark:bg-primary rounded-2xl text-white dark:text-card shadow-xl shrink-0"><FileSpreadsheet className="h-7 w-7" /></div>
           <div className="overflow-hidden">
             <h2 className="text-xl md:text-2xl font-display font-bold text-[#001F3D] dark:text-white uppercase tracking-tight truncate">Execution Matrix</h2>
-            <p className="text-[8px] md:text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-1 truncate">{readOnly ? 'READ-ONLY NODE' : 'Master Routing Hub'}</p>
+            <p className="text-[8px] md:text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-1 truncate">{readOnly ? 'READ-ONLY NODE' : isMatrixLocked ? 'LOCKED_ARCHIVE' : 'Master Routing Hub'}</p>
           </div>
         </div>
         {!readOnly && (
@@ -244,13 +291,25 @@ export function OperationsStatus({
 
       {orderData ? (
         <div className="space-y-6">
+          {isMatrixLocked && (
+            <Card className="p-4 bg-red-50 border border-red-100 flex items-center justify-between gap-4 animate-in slide-in-from-top-4">
+               <div className="flex items-center gap-3 text-red-700">
+                  <Lock className="h-5 w-5" />
+                  <span className="text-[10px] font-black uppercase tracking-widest">LOCKED — Work Order is Completed. Request Rework and obtain Admin approval to edit or add new tasks.</span>
+               </div>
+               <Badge className="bg-red-600 text-white border-none rounded-none text-[8px] font-black">STRICT_READ_ONLY</Badge>
+            </Card>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 no-print">
             <Card className="lg:col-span-8 p-6 bg-[#001F3D] dark:bg-card text-white border-none shadow-2xl rounded-[2rem] relative overflow-hidden flex flex-col justify-between group">
               <div className="absolute inset-0 opacity-[0.03] group-hover:opacity-[0.05] pointer-events-none transition-opacity" style={{ backgroundImage: 'radial-gradient(#fff 1.5px, transparent 0)', backgroundSize: '60px 60px' }} />
               <div className="relative z-10 flex flex-col gap-6">
                 <div className="flex justify-between items-start">
                   <div className="flex flex-col">
-                    <Badge className="w-fit bg-primary/20 text-primary border-none text-[8px] font-black uppercase px-2 py-0.5 mb-1.5">Operational_Context_Active</Badge>
+                    <Badge className={cn("w-fit border-none text-[8px] font-black uppercase px-2 py-0.5 mb-1.5", orderData.status === 'REWORK' ? "bg-red-600 text-white" : "bg-primary/20 text-primary")}>
+                      {orderData.status === 'REWORK' ? 'REWORK_CYCLE_ACTIVE' : 'Operational_Context_Active'}
+                    </Badge>
                     <h3 className="text-xl font-display font-black tracking-tighter uppercase leading-none text-white">#{orderData.id}</h3>
                   </div>
                   <div className="text-right">
@@ -290,7 +349,7 @@ export function OperationsStatus({
                <div className="flex items-center gap-4 w-full md:w-auto"><div className="p-3 bg-[#001F3D] dark:bg-primary rounded-xl text-white dark:text-card shadow-lg"><ClipboardList className="h-6 w-6" /></div><div className="overflow-hidden"><h3 className="text-lg md:text-xl font-display font-bold text-[#001F3D] dark:text-white uppercase tracking-tight truncate">Sequential Planning</h3><p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-1 truncate">Process Matrix Node</p></div></div>
                <div className="flex flex-col sm:flex-row items-center gap-4 w-full md:w-auto">
                   <Button onClick={handleDownloadPDF} variant="outline" className="h-12 w-full sm:w-auto px-6 rounded-2xl font-black uppercase text-[10px] tracking-widest gap-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-border shadow-sm"><FileDown className="h-4 w-4" /> PDF</Button>
-                  {!readOnly && (
+                  {!readOnly && !isMatrixLocked && (
                     <>
                       <Select value={newOpName} onValueChange={setNewOpName}>
                         <SelectTrigger className="w-full sm:w-64 h-12 bg-white dark:bg-slate-900 text-[10px] font-black uppercase rounded-2xl shadow-inner border-none"><SelectValue placeholder="Append node..." /></SelectTrigger>
@@ -320,40 +379,77 @@ export function OperationsStatus({
                   {operations.map((op, idx) => (
                     <TableRow key={op.id} className="h-24 border-b border-slate-50 dark:border-border hover:bg-slate-50/50 dark:hover:bg-slate-900/30 transition-all group">
                       <TableCell className="px-1 text-center font-display font-black text-slate-200">{(idx + 1).toString().padStart(2, '0')}</TableCell>
-                      <TableCell className="px-4"><Input readOnly={readOnly} className="h-10 border-none bg-transparent font-black text-sm uppercase text-[#001F3D] dark:text-white" value={op.name} onChange={(e) => handleUpdateOp(idx, { name: e.target.value })} /></TableCell>
+                      <TableCell className="px-4"><Input readOnly={readOnly || isMatrixLocked} className="h-10 border-none bg-transparent font-black text-sm uppercase text-[#001F3D] dark:text-white" value={op.name} onChange={(e) => handleUpdateOp(idx, { name: e.target.value })} /></TableCell>
                       <TableCell className="px-4">
-                        <Select disabled={readOnly} value={op.responsiblePersonId} onValueChange={(val) => handleUpdateOp(idx, { responsiblePersonId: val, responsiblePersonName: users.find(u => u.id === val)?.name })}>
+                        <Select disabled={readOnly || isMatrixLocked} value={op.responsiblePersonId} onValueChange={(val) => handleUpdateOp(idx, { responsiblePersonId: val, responsiblePersonName: users.find(u => u.id === val)?.name })}>
                            <SelectTrigger className="h-10 border-none bg-slate-50 dark:bg-slate-900 text-[10px] font-black uppercase rounded-xl px-2 shadow-inner"><SelectValue placeholder="Identify..." /></SelectTrigger>
                            <SelectContent className="rounded-xl shadow-2xl">{users.filter(u => u.id && u.name).map(u => <SelectItem key={u.id} value={u.id} className="text-[10px] font-bold uppercase">{u.name}</SelectItem>)}</SelectContent>
                         </Select>
                       </TableCell>
                       <TableCell className="px-4">
                         <div className="flex gap-1 justify-center items-center p-0.5 bg-slate-50 dark:bg-slate-900 rounded-xl shadow-inner">
-                          <DatePicker disabled={readOnly} displayFormat="dd/MM" value={op.startDate} onChange={(val) => handleUpdateOp(idx, { startDate: val })} fromDate={woBoundaries.start} toDate={woBoundaries.end} className="h-9 w-24 text-[9px] font-black border-none shadow-none bg-transparent" />
+                          <DatePicker disabled={readOnly || isMatrixLocked} displayFormat="dd/MM" value={op.startDate} onChange={(val) => handleUpdateOp(idx, { startDate: val })} fromDate={woBoundaries.start} toDate={woBoundaries.end} className="h-9 w-24 text-[9px] font-black border-none shadow-none bg-transparent" />
                           <div className="h-4 w-[1px] bg-slate-200 dark:bg-border" />
-                          <DatePicker disabled={readOnly} displayFormat="dd/MM" value={op.endDate} onChange={(val) => handleUpdateOp(idx, { endDate: val })} fromDate={woBoundaries.start} toDate={woBoundaries.end} className="h-9 w-24 text-[9px] font-black border-none shadow-none bg-transparent" />
+                          <DatePicker disabled={readOnly || isMatrixLocked} displayFormat="dd/MM" value={op.endDate} onChange={(val) => handleUpdateOp(idx, { endDate: val })} fromDate={woBoundaries.start} toDate={woBoundaries.end} className="h-9 w-24 text-[9px] font-black border-none shadow-none bg-transparent" />
                         </div>
                       </TableCell>
-                      <TableCell className="px-1"><Input readOnly={readOnly} type="number" className="h-10 text-center font-display font-bold text-lg bg-slate-50 dark:bg-slate-900 border-none rounded-xl shadow-inner text-primary" value={op.progress || 0} onChange={(e) => handleUpdateOp(idx, { progress: Number(e.target.value) })} /></TableCell>
+                      <TableCell className="px-1"><Input readOnly={readOnly || isMatrixLocked} type="number" className="h-10 text-center font-display font-bold text-lg bg-slate-50 dark:bg-slate-900 border-none rounded-xl shadow-inner text-primary" value={op.progress || 0} onChange={(e) => handleUpdateOp(idx, { progress: Number(e.target.value) })} /></TableCell>
                       <TableCell className="text-center px-2">
-                        <Select disabled={readOnly} value={op.status} onValueChange={(val: any) => handleUpdateOp(idx, { status: val })}>
+                        <Select disabled={readOnly || isMatrixLocked} value={op.status} onValueChange={(val: any) => handleUpdateOp(idx, { status: val })}>
                            <SelectTrigger className={cn("h-10 border-none rounded-xl text-[9px] font-black uppercase shadow-md transition-all", STATUS_OPTIONS.find(o => o.label === op.status)?.color)}><SelectValue /></SelectTrigger>
                            <SelectContent className="rounded-xl">{STATUS_OPTIONS.map(opt => (<SelectItem key={opt.label} value={opt.label} className="text-[10px] font-bold uppercase py-2">{opt.label}</SelectItem>))}</SelectContent>
                         </Select>
                       </TableCell>
-                      <TableCell className="px-4"><Input readOnly={readOnly} className="h-10 border-none bg-slate-50 dark:bg-slate-900 text-[10px] font-medium rounded-lg px-2" value={op.remarks || ''} onChange={(e) => handleUpdateOp(idx, { remarks: e.target.value })} placeholder="..." /></TableCell>
+                      <TableCell className="px-4"><Input readOnly={readOnly || isMatrixLocked} className="h-10 border-none bg-slate-50 dark:bg-slate-900 text-[10px] font-medium rounded-lg px-2" value={op.remarks || ''} onChange={(e) => handleUpdateOp(idx, { remarks: e.target.value })} placeholder="..." /></TableCell>
                       <TableCell className="text-right px-4">
-                         {!readOnly && <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded-xl" onClick={() => { const news = operations.filter(o => o.id !== op.id); setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), { routing: news }, { merge: true }); }}><Trash2 className="h-5 w-5" /></Button>}
+                         {!readOnly && !isMatrixLocked && <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded-xl" onClick={() => { const news = operations.filter(o => o.id !== op.id); setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), { routing: news }, { merge: true }); }}><Trash2 className="h-5 w-5" /></Button>}
                       </TableCell>
                     </TableRow>
                   ))}
+                  {operations.length === 0 && (
+                    <TableRow><TableCell colSpan={7} className="h-64 text-center text-[10px] font-black uppercase text-slate-300 tracking-widest italic">Routing Matrix Node Offline</TableCell></TableRow>
+                  )}
                 </TableBody>
               </Table>
             </div>
           </Card>
+
+          {/* TASK HISTORY SECTION */}
+          {taskHistory.length > 0 && (
+            <section className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+               <div className="flex items-center gap-3 border-l-4 border-slate-900 pl-4">
+                  <History className="h-5 w-5 text-slate-400" />
+                  <h3 className="text-sm font-black uppercase text-slate-900 tracking-widest">Previous Cycle Task History</h3>
+               </div>
+               <Accordion type="multiple" className="space-y-4">
+                  {taskHistory.map((history, hIdx) => (
+                    <AccordionItem key={hIdx} value={`history-${hIdx}`} className="border-none">
+                      <AccordionTrigger className="hover:no-underline p-0">
+                         <Card className="w-full p-6 bg-white border-slate-200 shadow-sm flex items-center justify-between group rounded-3xl">
+                            <div className="flex items-center gap-6">
+                               <div className="p-3 bg-slate-900 rounded-2xl text-white"><Archive className="h-5 w-5" /></div>
+                               <div className="text-left">
+                                  <h4 className="text-sm font-black uppercase text-[#001F3D] tracking-tight">{history.cycleLabel}</h4>
+                                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Archived {format(parseISO(history.archivedAt), 'dd MMM yyyy')} • {history.tasks.length} Operations</p>
+                               </div>
+                            </div>
+                            <div className="flex items-center gap-4">
+                               <Badge className="bg-slate-50 text-slate-400 border-none text-[8px] font-black px-3 py-1">READ_ONLY_LEDGER</Badge>
+                               <ChevronDown className="h-4 w-4 text-slate-300 group-data-[state=open]:rotate-180 transition-transform" />
+                            </div>
+                         </Card>
+                      </AccordionTrigger>
+                      <AccordionContent>
+                         <HistoryTable history={history} />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+               </Accordion>
+            </section>
+          )}
         </div>
       ) : (
-        <div className="h-[400px] flex flex-col items-center justify-center opacity-30 text-center border-4 border-dashed border-slate-200 rounded-[2rem] px-4"><div className="p-8 bg-slate-50 rounded-full mb-8"><Target className="h-20 w-20 text-slate-300" /></div><p className="text-xl font-display font-black text-[#001F3D] uppercase tracking-tight">Identity Required</p></div>
+        <div className="h-[400px] flex flex-col items-center justify-center opacity-30 text-center border-4 border-dashed border-slate-200 dark:border-border rounded-[2rem] px-4"><div className="p-8 bg-slate-50 rounded-full mb-8"><Target className="h-20 w-20 text-slate-300" /></div><p className="text-xl font-display font-black text-[#001F3D] uppercase tracking-tight">Identity Required</p></div>
       )}
 
       {/* HIDDEN PRINT TEMPLATE FOR PDF */}

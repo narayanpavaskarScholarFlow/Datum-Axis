@@ -1,9 +1,10 @@
+
 "use client";
 
 import { useState, useMemo } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Order, BillingRecord, SystemUser } from '@/lib/types';
+import { Order, BillingRecord, SystemUser, TaskHistoryEntry } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { 
   Search, 
@@ -44,7 +45,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
 import { useFirestore, useFirebase, updateDocumentNonBlocking } from '@/firebase';
-import { doc, serverTimestamp } from 'firebase/firestore';
+import { doc, serverTimestamp, arrayUnion } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { logUserActivity } from '@/firebase/audit-logs';
 import { format } from 'date-fns';
@@ -104,7 +105,19 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
     setIsSubmitting(true);
     try {
       if (isMasterAdmin) {
-        // ADMIN: Direct transition to REWORK
+        // ADMIN: Direct transition to REWORK with archival
+        const currentTasks = selectedOrder.routing || [];
+        const reworkCount = selectedOrder.reworkCount || 0;
+        const cycleLabel = reworkCount === 0 ? "Original Run" : `Rework #${reworkCount}`;
+        
+        const historyEntry: TaskHistoryEntry = {
+          cycleLabel,
+          archivedAt: new Date().toISOString(),
+          approvedBy: currentUserNode?.name || 'Admin',
+          reworkReason: reworkReason,
+          tasks: currentTasks
+        };
+
         updateDocumentNonBlocking(doc(db, 'orders', selectedOrder.id), {
           status: 'REWORK',
           reworkApprovalStatus: 'APPROVED',
@@ -113,6 +126,9 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
           reworkReason: reworkReason,
           reworkTargetDate: reworkTargetDate,
           reworkCount: (selectedOrder.reworkCount || 0) + 1,
+          routing: [],
+          progress: 0,
+          taskHistory: arrayUnion(historyEntry),
           updatedAt: serverTimestamp()
         });
 
@@ -155,12 +171,27 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
     
     try {
       if (action === 'APPROVE') {
+        const currentTasks = order.routing || [];
+        const reworkCount = order.reworkCount || 0;
+        const cycleLabel = reworkCount === 0 ? "Original Run" : `Rework #${reworkCount}`;
+        
+        const historyEntry: TaskHistoryEntry = {
+          cycleLabel,
+          archivedAt: new Date().toISOString(),
+          approvedBy: currentUserNode?.name || 'Admin',
+          reworkReason: order.reworkReason || 'Authorized by Admin',
+          tasks: currentTasks
+        };
+
         updateDocumentNonBlocking(doc(db, 'orders', order.id), {
           status: 'REWORK',
           reworkApprovalStatus: 'APPROVED',
           reworkApprovedBy: currentUserNode?.name,
           reworkApprovedAt: serverTimestamp(),
           reworkCount: (order.reworkCount || 0) + 1,
+          routing: [],
+          progress: 0,
+          taskHistory: arrayUnion(historyEntry),
           updatedAt: serverTimestamp()
         });
 
@@ -279,7 +310,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
                     )}
                   </TableCell>
                   <TableCell className="text-right pr-10">
-                    <DropdownMenu onOpenChange={(o) => !o && erpRecoveryProtocol()}>
+                    <DropdownMenu modal={false} onOpenChange={(o) => !o && erpRecoveryProtocol()}>
                       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-64 p-1 border-slate-100 shadow-2xl rounded-none">
                         <DropdownMenuItem onSelect={() => onNavigateToOperations?.(order.id)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer"><Eye className="h-4 w-4" /> VIEW EXECUTION</DropdownMenuItem>

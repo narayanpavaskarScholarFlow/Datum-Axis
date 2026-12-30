@@ -91,6 +91,14 @@ export interface SystemUser {
   approvalLimit?: number;
 }
 
+export interface TaskHistoryEntry {
+  cycleLabel: string;
+  archivedAt: string;
+  approvedBy: string;
+  reworkReason: string;
+  tasks: RoutingOperation[];
+}
+
 export interface Order {
   id: string;
   customer: string;
@@ -99,13 +107,14 @@ export interface Order {
   startDate: string;
   endDate: string;
   priority: 'High' | 'Medium' | 'Low';
-  status: 'Draft' | 'Planning' | 'Production' | 'Inspection' | 'Dispatch' | 'Completed' | 'Delivered' | 'Active' | 'Pending' | 'Ready for Delivery' | 'Delayed' | 'REWORK';
+  status: 'Draft' | 'Planning' | 'Production' | 'Inspection' | 'Dispatch' | 'Completed' | 'Delivered' | 'Active' | 'Pending' | 'Ready for Delivery' | 'Delayed' | 'REWORK' | 'COMPLETED';
   owner?: string;
   projectOwner?: string;
   progress: number;
   amountSpent?: string;
   targetBudget?: string;
   routing?: RoutingOperation[];
+  taskHistory?: TaskHistoryEntry[];
   items?: BillingLineItem[];
   poNumber?: string;
   poId?: string;
