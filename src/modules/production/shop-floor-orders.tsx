@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
@@ -111,7 +112,6 @@ export function ShopFloorOrders({
 
   const currentUserNode = users.find(u => u.id === (authUser?.uid));
   const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
-  const canInitialize = permissions['orders-initialize'] === 'full' || permissions['orders-initialize'] === 'edit';
   const isLedgerReadOnly = permissions['orders-ledger'] === 'read';
 
   useEffect(() => { setSearchTerm(initialSearch); }, [initialSearch]);
@@ -249,14 +249,12 @@ export function ShopFloorOrders({
             <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Operational Ledger</span>
           </div>
           <div className="flex items-center gap-4">
-             {canInitialize && (
-               <Button 
-                onClick={() => onNavigateToOrderDetails?.(null)}
-                className="h-8 bg-[#0B3B73] hover:bg-[#0B3B73]/90 text-white rounded-none font-bold uppercase text-[9px] tracking-widest shadow-lg flex gap-2"
-               >
-                 <Plus className="h-3 w-3" /> NEW WORK ORDER
-               </Button>
-             )}
+             <Button 
+              onClick={() => onNavigateToOrderDetails?.(null)}
+              className="bg-[#0B3B73] hover:bg-[#0B3B73]/90 text-white px-4 py-2 rounded-md text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5 whitespace-nowrap shrink-0"
+             >
+               <Plus className="h-3.5 w-3.5" /> + NEW WORK ORDER
+             </Button>
              <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">
                {filteredOrders.length} Threads
              </Badge>
