@@ -40,6 +40,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { useFirestore, useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { doc, runTransaction, getDoc, collection } from 'firebase/firestore';
 import { logUserActivity } from '@/firebase/audit-logs';
+import { Textarea } from '@/components/ui/textarea';
 
 interface OrderDetailsProps {
   orderId: string | null;
@@ -478,7 +479,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
                    <p className="text-[8px] font-black text-white/20 uppercase tracking-widest">Source Document</p>
                    <div className="flex items-center gap-3">
                       <div className="p-2 bg-white/5 rounded-lg text-primary"><FileText className="h-4 w-4" /></div>
-                      <span className="text-xs font-bold font-code">{isDirectWOSelection ? 'DIRECT WORK ORDER (NO QUOTE)' : (quotationId || 'MANUAL_ENTRY')}</span>
+                      <span className="text-xs font-bold font-code">{isDirectWOSelection ? 'DIRECT WORK ORDER (NO QUOTE)' : (quotationsList.find(q=>q.id===quotationId)?.number || 'MANUAL_ENTRY')}</span>
                    </div>
                 </div>
                 <div className="space-y-4">

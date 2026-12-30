@@ -236,7 +236,7 @@ export function ShopFloorOrders({
 
   return (
     <div className="flex flex-col gap-10 animate-in fade-in duration-1000">
-      <div className="flex flex-col sm:flex-row justify-between items-center gap-6 px-2 no-print">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 px-2 no-print">
         <div className="relative flex-1 w-full md:w-96 group">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
           <Input placeholder="Search Master Ledger..." className="pl-12 h-12 bg-white border-none shadow-xl rounded-2xl text-xs font-bold uppercase" value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} autoComplete="off" />
@@ -255,7 +255,7 @@ export function ShopFloorOrders({
               <TableRow>
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400">Timeline</TableHead>
-                <TableHead className="font-bold text-[10px] uppercase text-slate-400 text-center w-32">Expense</TableHead>
+                <TableHead className="font-bold text-[10px] uppercase text-center w-32">Expense</TableHead>
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400">Customer Identity</TableHead>
                 <TableHead className="font-bold text-[10px] uppercase text-slate-400">Owner</TableHead>
                 <TableHead className="font-bold text-[10px] uppercase text-center w-40">Status</TableHead>
@@ -264,7 +264,7 @@ export function ShopFloorOrders({
             </TableHeader>
             <TableBody>
               {filteredOrders.map((order) => (
-                <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group">
+                <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-slate-50 group transition-colors">
                   <TableCell className="px-10 font-display font-bold text-sm text-primary">#{order.id}</TableCell>
                   <TableCell>
                     <div className="flex flex-col"><span className="text-[9px] font-bold text-slate-400 uppercase">{order.startDate}</span><span className="text-[10px] font-bold text-slate-900 uppercase">{order.endDate}</span></div>
