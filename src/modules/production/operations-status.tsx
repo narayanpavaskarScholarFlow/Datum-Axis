@@ -26,7 +26,6 @@ import {
   ArrowLeft,
   ShieldCheck,
   FileDown,
-  Send,
   Lock,
   History,
   ChevronDown
@@ -230,7 +229,6 @@ export function OperationsStatus({
     try {
       const news = operations.filter(o => o.id !== opToDelete.id);
       
-      // LOG BEFORE DELETE WITH SNAPSHOT OF FULL ORDER
       logUserActivity(db, {
         userName: currentUserData?.name,
         userRole: currentUserData?.role,
@@ -240,7 +238,7 @@ export function OperationsStatus({
         details: `Deleted operation: ${opToDelete.name}`,
         severity: 'WARNING',
         sourceCollection: 'orders',
-        deletedData: orderData // Snapshot the whole order so restoration recovers the full routing state
+        deletedData: orderData
       });
       
       setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder), { routing: news }, { merge: true });
@@ -462,24 +460,24 @@ export function OperationsStatus({
           {/* TASK HISTORY SECTION */}
           {taskHistory.length > 0 && (
             <section className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 no-print">
-               <div className="flex items-center gap-3 border-l-4 border-slate-900 pl-4">
+               <div className="flex items-center gap-3 border-l-4 border-slate-900 dark:border-primary pl-4">
                   <History className="h-5 w-5 text-slate-400" />
-                  <h3 className="text-sm font-black uppercase text-slate-900 tracking-widest">Previous Cycle Task History</h3>
+                  <h3 className="text-sm font-black uppercase text-slate-900 dark:text-white tracking-widest">Previous Cycle Task History</h3>
                </div>
                <Accordion type="multiple" className="space-y-4">
                   {taskHistory.map((history, hIdx) => (
                     <AccordionItem key={hIdx} value={`history-${hIdx}`} className="border-none">
                       <AccordionTrigger className="hover:no-underline p-0">
-                         <Card className="w-full p-6 bg-white border-slate-200 shadow-sm flex items-center justify-between group rounded-3xl">
+                         <Card className="w-full p-6 bg-white dark:bg-card border-slate-200 dark:border-border shadow-sm flex items-center justify-between group rounded-3xl">
                             <div className="flex items-center gap-6">
-                               <div className="p-3 bg-slate-900 rounded-2xl text-white"><Archive className="h-5 w-5" /></div>
+                               <div className="p-3 bg-slate-900 dark:bg-primary rounded-2xl text-white dark:text-card"><Archive className="h-5 w-5" /></div>
                                <div className="text-left">
-                                  <h4 className="text-sm font-black uppercase text-[#001F3D] tracking-tight">{history.cycleLabel}</h4>
+                                  <h4 className="text-sm font-black uppercase text-[#001F3D] dark:text-white tracking-tight">{history.cycleLabel}</h4>
                                   <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Archived {format(parseISO(history.archivedAt), 'dd MMM yyyy')} • {history.tasks.length} Operations</p>
                                </div>
                             </div>
                             <div className="flex items-center gap-4">
-                               <Badge className="bg-slate-50 text-slate-400 border-none text-[8px] font-black px-3 py-1">READ_ONLY_LEDGER</Badge>
+                               <Badge className="bg-slate-50 dark:bg-slate-800 text-slate-400 border-none text-[8px] font-black px-3 py-1">READ_ONLY_LEDGER</Badge>
                                <ChevronDown className="h-4 w-4 text-slate-300 group-data-[state=open]:rotate-180 transition-transform" />
                             </div>
                          </Card>

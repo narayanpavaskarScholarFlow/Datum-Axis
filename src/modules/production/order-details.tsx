@@ -40,7 +40,7 @@ import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/li
 import { Customer, SystemUser as StaffMember, Order, UISettings, BillingRecord, BillingLineItem, DropdownOption } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { DatePicker } from '@/components/ui/date-picker';
-import { useFirestore, useFirebase, useCollection, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
+import { useFirestore, useFirebase, useCollection, useMemoFirebase } from '@/firebase';
 import { doc, runTransaction, getDoc, collection, setDoc, serverTimestamp } from 'firebase/firestore';
 import { logUserActivity } from '@/firebase/audit-logs';
 import { Textarea } from '@/components/ui/textarea';
@@ -303,12 +303,11 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           severity: 'INFO'
         });
 
-        toast({ title: "Request Transmitted", description: "Direct Work Order submitted for Admin approval. It will be created once approved." });
+        toast({ title: "Request Transmitted", description: "Direct Work Order submitted for Admin approval." });
         onBack();
         return;
       }
 
-      // STANDARD WORKFLOW: Linking a Quote or Admin Creating Direct WO
       const result = await runTransaction(db, async (transaction) => {
         const matchedType = mergedWorkTypes.find(t => t.label === typeOfWork);
         const typeCode = matchedType?.code || "GEN";
@@ -320,13 +319,13 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
 
         const existingOrder = isNew ? null : orders.find(o => o.id === orderId);
         const currentProgress = existingOrder?.progress || 0;
+        const currentInvoiceId = existingOrder?.invoiceId || '';
         
         // RULE 1: Auto-move logic during save
         let nextStatus = status;
         let completedAt = existingOrder?.completedAt || null;
 
-        if (currentProgress === 100 && (poId || quotationId)) {
-          // If 100% and commercially linked
+        if (currentProgress === 100 && currentInvoiceId) {
           nextStatus = 'COMPLETED';
           completedAt = serverTimestamp();
         }
@@ -368,7 +367,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         module: 'Work Orders',
         action: isNew ? 'CREATE' : 'UPDATE',
         recordId: result.id,
-        details: isNew ? 'Work Order officially initialized.' : 'Identity metadata synchronized.',
+        details: isNew ? 'Work Order initialized.' : 'Identity synchronized.',
         severity: 'INFO'
       });
 
@@ -411,8 +410,8 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           <button type="button" onClick={onBack} className="h-12 px-6 rounded-xl text-slate-400 font-bold uppercase text-[10px] tracking-widest hover:text-slate-900 transition-all">Discard</button>
           {!readOnly && (
             <Button disabled={isCommitting} className="bg-[#001F3D] hover:bg-black text-white h-12 px-8 rounded-xl font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleCommitOrder}>
-              {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : (isDirectWOSelection && !(currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node')) ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />} 
-              {isNew ? (isDirectWOSelection && !(currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node') ? 'Request Approval' : 'Finalize Order') : 'Sync Identity'}
+              {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : (isDirectWOSelection && !isMasterAdmin) ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />} 
+              {isNew ? ((isDirectWOSelection && !isMasterAdmin) ? 'Request Approval' : 'Finalize Order') : 'Sync Identity'}
             </Button>
           )}
         </div>
