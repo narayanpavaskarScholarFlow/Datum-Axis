@@ -42,7 +42,8 @@ import {
   Edit3,
   Trash2,
   CreditCard,
-  CheckCircle2
+  CheckCircle2,
+  UserCheck
 } from 'lucide-react';
 
 export type PermissionLevel = 'none' | 'read' | 'edit' | 'full';
@@ -51,7 +52,7 @@ export type ViewType =
   | 'overview' | 'analytics' | 'activity' | 'sqcdp' 
   | 'institutional-intelligence' | 'operational-quick-links' | 'customer-master' | 'vendor-master' | 'product-master' | 'payments'
   | 'messages' | 'messages-important' | 'messages-archived'
-  | 'orders' | 'order-details' | 'operations' | 'production-planner' | 'gantt' | 'quality' | 'inventory' | 'work-log' | 'completed-orders'
+  | 'orders' | 'order-details' | 'operations' | 'production-planner' | 'gantt' | 'quality' | 'inventory' | 'work-log' | 'completed-orders' | 'wo-approvals'
   | 'machine-utilization' | 'my-portal' | 'hr'
   | 'experience-studio' | 'users' | 'user-detail' | 'print-templates' | 'settings'
   | 'smart-quote' | 'strategy-hub' | 'job-work'
@@ -706,6 +707,7 @@ export const STAGE2_TABS: Record<string, {id: string, label: string}[]> = {
   'mod-ph': [
     { id: 'orders', label: 'Work Orders' },
     { id: 'completed-orders', label: 'Completed Orders' },
+    { id: 'wo-approvals', label: 'WO Approvals' },
     { id: 'operations', label: 'Work Order Planner' },
     { id: 'production-planner', label: 'Production Planner' },
     { id: 'gantt', label: 'Timeline' },
@@ -727,6 +729,8 @@ export const ACCESS_NODES: { id: ViewType | string; label: string; category: str
   { id: 'sqcdp', label: 'Performance Analytics', category: 'Strategic Hub', icon: LineChart },
   { id: 'team-matrix', label: 'My Team Matrix', category: 'Strategic Hub', icon: Users },
   { id: 'orders', label: 'Master Orders', category: 'Production Management', icon: ShoppingCart },
+  { id: 'completed-orders', label: 'Completed Orders', category: 'Production Management', icon: CheckCircle2 },
+  { id: 'wo-approvals', label: 'WO Approvals', category: 'Production Management', icon: UserCheck },
   { id: 'production-planner', label: 'Mass Production', category: 'Production Management', icon: Factory },
   { id: 'gantt', label: 'Visual Timeline', category: 'Production Management', icon: LayoutGrid },
   { id: 'operations', label: 'Operational Spreadsheet', category: 'Production Management', icon: Layers },

@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
-import { ViewType, PermissionLevel } from '@/lib/types';
+import { ViewType, PermissionLevel, Order } from '@/lib/types';
 import { 
   LayoutDashboard, 
   Cpu,
@@ -56,6 +56,8 @@ import { cn } from '@/lib/utils';
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
+import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { collection, query, where } from 'firebase/firestore';
 
 interface SidebarNavProps {
   currentView: ViewType;
@@ -81,13 +83,30 @@ export function SidebarNav({
   isMobile = false
 }: SidebarNavProps) {
   const [mounted, setMounted] = useState(false);
+  const db = useFirestore();
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  // PENDING COUNTS HUB
+  const requestsQuery = useMemoFirebase(() => {
+    if (!db) return null;
+    return query(collection(db, 'work_order_requests'), where('approvalStatus', '==', 'PENDING'));
+  }, [db]);
+  
+  const reworkQuery = useMemoFirebase(() => {
+    if (!db) return null;
+    return query(collection(db, 'orders'), where('reworkApprovalStatus', '==', 'PENDING'));
+  }, [db]);
+
+  const { data: pendingRequests } = useCollection<any>(requestsQuery);
+  const { data: pendingReworks } = useCollection<Order>(reworkQuery);
+
+  const totalPendingApprovals = (pendingRequests?.length || 0) + (pendingReworks?.length || 0);
+
   const menuSections = useMemo(() => {
-    const isMasterAdmin = userRole === 'Master Admin' || userRole?.toLowerCase() === 'master admin' || userRole === 'Super Master Admin';
+    const isMasterAdmin = String(userRole || '').toUpperCase().includes('ADMIN');
 
     const sections = [
       {
@@ -127,6 +146,7 @@ export function SidebarNav({
         items: [
           { id: 'orders', icon: ShoppingCart, label: 'Work Orders' },
           { id: 'completed-orders', icon: CheckCircle2, label: 'Completed Orders' },
+          { id: 'wo-approvals', icon: UserCheck, label: 'WO Approvals', badge: totalPendingApprovals > 0 ? totalPendingApprovals.toString() : undefined, masterOnly: true },
           { id: 'operations', icon: Layers, label: 'Work Order Planner' },
           { id: 'production-planner', icon: Factory, label: 'Production Planner', mobileHidden: true },
           { id: 'gantt', icon: Calendar, label: 'Timeline', mobileHidden: true },
@@ -180,7 +200,7 @@ export function SidebarNav({
         })
       }))
       .filter(section => section.items.length > 0);
-  }, [permissions, userRole, isMobile]);
+  }, [permissions, userRole, isMobile, totalPendingApprovals]);
 
   if (!mounted) return <div className="bg-[#1E293B] h-full w-full" />;
 
@@ -243,7 +263,7 @@ export function SidebarNav({
                               {(!isSlim || isMobile) && <span className="text-[11px] font-medium tracking-wide truncate">{customTitles[item.id] || item.label}</span>}
                             </div>
                             {(item as any).badge && !isSlim && (
-                              <Badge className="bg-amber-50 text-[#001F3D] border-none text-[8px] font-black h-4 px-1.5 rounded-none">
+                              <Badge className={cn("border-none text-[8px] font-black h-4 px-1.5 rounded-none", item.id === 'wo-approvals' ? "bg-amber-500 text-white" : "bg-amber-50 text-[#001F3D]")}>
                                 {(item as any).badge}
                               </Badge>
                             )}

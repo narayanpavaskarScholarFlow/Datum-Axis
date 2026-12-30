@@ -127,6 +127,7 @@ const VIEW_CONFIG: Record<ViewType | string, ViewMetadata> = {
   'messages-archived': { title: 'Legacy Archives', category: 'Messaging Hub' },
   orders: { title: 'Work Orders', category: 'Production Hub' },
   'completed-orders': { title: 'Completed Work Orders', category: 'Production Hub' },
+  'wo-approvals': { title: 'Work Order Approvals', category: 'Production Hub' },
   'order-details': { title: 'Order Identity', category: 'Production Hub' },
   operations: { title: 'Operations Status', category: 'Production Hub' },
   'production-planner': { title: 'Production Planner', category: 'Production Hub' },
@@ -507,7 +508,7 @@ function IndustrialERPInternal() {
               </div>
             ) : (
               <>
-                {currentView === 'overview' && <ShopFloorOverview orders={orders || []} reports={reports || []} logs={logs || []} machines={machines || []} inventory={inventory || []} billing={billing || []} permissions={effectivePermissions} isMasterAdmin={isMasterAdmin} />}
+                {currentView === 'overview' && <ShopFloorOverview orders={orders || []} reports={reports || []} logs={logs || []} machines={machines || []} inventory={inventory || []} billing={billing || []} permissions={effectivePermissions} isMasterAdmin={isMasterAdmin} users={usersData || []} />}
                 {currentView === 'analytics' && <AnalyticsDashboard orders={orders || []} billing={billing || []} reports={reports || []} logs={logs || []} machines={machines || []} users={usersData || []} />}
                 {currentView === 'sqcdp' && <ShopFloorSQCDP orders={orders || []} reports={reports || []} logs={logs || []} users={usersData || []} assignments={assignments || []} />}
                 {currentView === 'activity' && <ActivityFeed orders={orders || []} billing={billing || []} reports={reports || []} assignments={assignments || []} users={usersData || []} logs={logs || []} leaves={leaves || []} currentUser={currentUserData.id} />}
@@ -522,6 +523,7 @@ function IndustrialERPInternal() {
                 {currentView === 'payments' && <ReportCenter billing={billing || []} orders={orders || []} products={products || []} users={usersData || []} vendors={vendors || []} customers={customers || []} />}
                 {currentView === 'orders' && <ShopFloorOrders orders={orders || []} billing={billing || []} logs={logs || []} machines={machines || []} initialSearch={orderSearchTerm} onNavigateToOrderDetails={(id) => { setSelectedOrderId(id); handleViewChange('order-details'); }} onNavigateToOperations={(id) => { handleViewChange('operations'); }} users={usersData || []} uiSettings={uiSettings} customers={customers || []} jobWorks={jobWorks || []} permissions={effectivePermissions} />}
                 {currentView === 'completed-orders' && <CompletedWorkOrders orders={orders || []} billing={billing || []} users={usersData || []} onNavigateToOperations={(id) => handleViewChange('operations')} />}
+                {currentView === 'wo-approvals' && <ShopFloorOrders orders={orders || []} billing={billing || []} logs={logs || []} machines={machines || []} initialSearch={orderSearchTerm} onNavigateToOrderDetails={(id) => { setSelectedOrderId(id); handleViewChange('order-details'); }} onNavigateToOperations={(id) => { handleViewChange('operations'); }} users={usersData || []} uiSettings={uiSettings} customers={customers || []} jobWorks={jobWorks || []} permissions={effectivePermissions} initialMainTab="approvals" />}
                 {currentView === 'order-details' && <OrderDetails readOnly={effectivePermissions['order-details'] === 'read'} orderId={selectedOrderId} prefilledData={prefilledWorkOrder} orders={orders || []} customers={customers || []} staff={usersData || []} billing={billing || []} onBack={() => { handleViewChange('orders'); setPrefilledWorkOrder(null); }} onSave={(o) => { handleSaveOrder(o); setPrefilledWorkOrder(null); }} uiSettings={uiSettings} />}
                 {currentView === 'operations' && <OperationsStatus readOnly={effectivePermissions['operations-status'] === 'read'} uiSettings={uiSettings} initialOrderId={selectedOrderId} orders={orders || []} users={usersData || []} machines={machines || []} currentUserData={currentUserData} />}
                 {currentView === 'production-planner' && <ProductionPlanner batches={[]} orders={orders || []} machines={machines || []} users={usersData || []} onSaveBatch={(b)=>setDocumentNonBlocking(doc(db, 'production_batches', b.id), b, { merge: true })} onDeleteBatch={(id)=>deleteDocumentNonBlocking(doc(db, 'production_batches', id))} />}

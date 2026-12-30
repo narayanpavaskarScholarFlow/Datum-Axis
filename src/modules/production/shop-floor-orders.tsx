@@ -4,7 +4,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel, DropdownOption } from '@/lib/types';
+import { Order, BillingRecord, WorkLogEntry, Machine, SystemUser, UISettings, Customer, JobWork, PermissionLevel, DropdownOption, TaskHistoryEntry } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -41,7 +41,8 @@ import {
   Clock,
   ClipboardCheck,
   Send,
-  ArrowRight
+  ArrowRight,
+  Loader2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -66,7 +67,7 @@ import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking, useCollection, useMemoFirebase } from '@/firebase';
-import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp, arrayUnion, updateDoc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
@@ -85,6 +86,7 @@ interface ShopFloorOrdersProps {
   customers?: Customer[];
   jobWorks?: JobWork[];
   permissions: Record<string, PermissionLevel>;
+  initialMainTab?: string;
 }
 
 export function ShopFloorOrders({ 
@@ -99,13 +101,14 @@ export function ShopFloorOrders({
   uiSettings,
   customers = [],
   jobWorks = [],
-  permissions
+  permissions,
+  initialMainTab = 'ledger'
 }: ShopFloorOrdersProps) {
   const { firestore: db, auth, user: authUser } = useFirebase();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
-  const [activeMainTab, setActiveMainTab] = useState('ledger');
+  const [activeMainTab, setActiveMainTab] = useState(initialMainTab);
   const [approvalStatusFilter, setApprovalStatusFilter] = useState('PENDING');
   
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -120,7 +123,7 @@ export function ShopFloorOrders({
   const [rejectMode, setRejectMode] = useState<'NEW_WO' | 'REWORK'>('NEW_WO');
 
   const currentUserNode = users.find(u => u.id === (authUser?.uid));
-  const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
+  const isMasterAdmin = String(currentUserNode?.role || '').toUpperCase().includes('ADMIN') || currentUserNode?.id === 'admin-master-node';
   const isLedgerReadOnly = permissions['orders-ledger'] === 'read';
 
   // Requests Node Listener
@@ -131,11 +134,21 @@ export function ShopFloorOrders({
     return (allRequests || []).filter(r => r.approvalStatus === 'PENDING').length;
   }, [allRequests]);
 
+  const pendingReworks = useMemo(() => {
+    return orders.filter(o => o.reworkApprovalStatus === 'PENDING');
+  }, [orders]);
+
+  const totalPendingCount = pendingRequestsCount + pendingReworks.length;
+
   const filteredRequests = useMemo(() => {
     return (allRequests || [])
       .filter(r => r.approvalStatus === approvalStatusFilter)
       .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
   }, [allRequests, approvalStatusFilter]);
+
+  const filteredReworks = useMemo(() => {
+    return pendingReworks;
+  }, [pendingReworks]);
 
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
@@ -225,18 +238,62 @@ export function ShopFloorOrders({
     }
   };
 
+  const handleApproveRework = async (order: Order) => {
+    if (!isMasterAdmin) return;
+    try {
+      const orderRef = doc(db, 'orders', order.id);
+      const currentTasks = order.routing || [];
+      const reworkCount = order.reworkCount || 0;
+      const cycleLabel = reworkCount === 0 ? "Original Run" : `Rework #${reworkCount}`;
+      
+      const historyEntry: TaskHistoryEntry = {
+        cycleLabel,
+        archivedAt: new Date().toISOString(),
+        approvedBy: currentUserNode?.name || 'Admin',
+        reworkReason: order.reworkReason || 'Authorized by Admin',
+        tasks: currentTasks
+      };
+
+      await updateDoc(orderRef, {
+        status: 'REWORK',
+        reworkApprovalStatus: 'APPROVED',
+        reworkApprovedBy: currentUserNode?.name,
+        reworkApprovedAt: serverTimestamp(),
+        reworkCount: (order.reworkCount || 0) + 1,
+        routing: [],
+        progress: 0,
+        taskHistory: arrayUnion(historyEntry),
+        updatedAt: serverTimestamp()
+      });
+
+      logUserActivity(db, {
+        userName: currentUserNode?.name,
+        userRole: currentUserNode?.role,
+        module: 'Work Orders',
+        action: 'REWORK_REOPEN',
+        recordId: order.id,
+        details: `Authorized rework for node: ${order.id}`,
+        severity: 'WARNING'
+      });
+
+      toast({ title: "Rework Authorized", description: `Order #${order.id} returned to production matrix.` });
+    } catch (error: any) {
+      toast({ variant: "destructive", title: "Approval Failed", description: error.message });
+    } finally {
+      erpRecoveryProtocol();
+    }
+  };
+
   const handleRejectOrder = async () => {
     if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
     try {
       if (rejectMode === 'REWORK') {
-        // Handle Rework Rejection
         updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
           reworkApprovalStatus: 'REJECTED',
           rejectionReason: rejectionNote,
           updatedAt: serverTimestamp()
         });
       } else {
-        // Handle New WO Request Rejection
         await setDoc(doc(db, 'work_order_requests', rejectionTargetId), {
           approvalStatus: 'REJECTED',
           rejectedBy: currentUserNode?.name,
@@ -279,7 +336,6 @@ export function ShopFloorOrders({
       return;
     }
 
-    // CAPTURE SNAPSHOT BEFORE DESTRUCTION
     logUserActivity(db, {
       userName: currentUserNode?.name,
       userRole: currentUserNode?.role,
@@ -301,14 +357,9 @@ export function ShopFloorOrders({
 
   const handleVerifyPassword = () => {
     if (!recordToDelete) return;
-    const isMasterAdminNode = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
-    const isMatch = (currentUserNode && currentUserNode.password === passwordAttempt.trim()) || (isMasterAdminNode && passwordAttempt.trim() === 'admin123');
-    
-    if (isMatch) {
-      setDeleteStep(3);
-    } else {
-      toast({ variant: "destructive", title: "Authentication Failed", description: "Incorrect identity security key." });
-    }
+    const isMatch = (currentUserNode && currentUserNode.password === passwordAttempt.trim()) || (isMasterAdmin && passwordAttempt.trim() === 'admin123');
+    if (isMatch) setDeleteStep(3);
+    else toast({ variant: "destructive", title: "Authentication Failed" });
   };
 
   const getStatusStyles = (status: Order['status'], approvalStatus?: string) => {
@@ -338,9 +389,9 @@ export function ShopFloorOrders({
               {isMasterAdmin && (
                 <TabsTrigger value="approvals" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-red-600 data-[state=active]:text-white shadow-sm relative">
                   WO Approvals
-                  {pendingRequestsCount > 0 && (
+                  {totalPendingCount > 0 && (
                     <span className="absolute -top-1 -right-1 h-5 w-5 bg-amber-500 text-white rounded-full flex items-center justify-center text-[9px] border-2 border-white font-bold animate-pulse">
-                      {pendingRequestsCount}
+                      {totalPendingCount}
                     </span>
                   )}
                 </TabsTrigger>
@@ -419,9 +470,6 @@ export function ShopFloorOrders({
                       </TableCell>
                     </TableRow>
                   ))}
-                  {filteredOrders.length === 0 && (
-                    <TableRow><TableCell colSpan={7} className="h-96 text-center opacity-30 uppercase font-black text-xs tracking-widest">No active production threads</TableCell></TableRow>
-                  )}
                 </TableBody>
               </Table>
             </div>
@@ -444,75 +492,91 @@ export function ShopFloorOrders({
                     ))}
                  </div>
               </div>
-              <div className="overflow-x-auto">
-                 <Table>
-                    <TableHeader className="bg-white border-b">
-                       <TableRow>
-                          <TableHead className="font-bold text-[9px] uppercase text-slate-400 py-6 px-10">Requested By</TableHead>
-                          <TableHead className="font-bold text-[9px] uppercase text-slate-400">Identity Account</TableHead>
-                          <TableHead className="font-bold text-[9px] uppercase text-slate-400">Timeline & Type</TableHead>
-                          <TableHead className="font-bold text-[9px] uppercase text-center">Budget (₹)</TableHead>
-                          <TableHead className="font-bold text-[9px] uppercase">Reason / Justification</TableHead>
-                          <TableHead className="text-right px-10 w-48">Decision Matrix</TableHead>
-                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                       {filteredRequests.map(req => (
-                         <TableRow key={req.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
-                            <TableCell className="px-10">
-                               <div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt?.toDate ? format(req.requestedAt.toDate(), 'dd.MM HH:mm') : '---'}</span></div>
-                            </TableCell>
-                            <TableCell>
-                               <div className="flex flex-col"><span className="text-sm font-black text-primary uppercase">{req.customer}</span><span className="text-[9px] text-slate-400 font-bold uppercase mt-1">Code: {req.customerShortCode}</span></div>
-                            </TableCell>
-                            <TableCell>
-                               <div className="flex flex-col gap-1"><span className="text-[10px] font-black text-slate-700 uppercase">{req.typeOfWork}</span><span className="text-[9px] font-code text-slate-400">{req.startDate} — {req.endDate}</span></div>
-                            </TableCell>
-                            <TableCell className="text-center font-display font-black text-lg">₹ {parseFloat(req.allocatedBudget).toLocaleString('en-IN')}</TableCell>
-                            <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{req.justification}"</p></TableCell>
-                            <TableCell className="text-right px-10">
-                               {req.approvalStatus === 'PENDING' ? (
-                                 <div className="flex justify-end gap-3">
-                                    <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
-                                    <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize</Button>
-                                 </div>
-                               ) : (
-                                 <div className="flex flex-col items-end gap-1">
-                                    <Badge className={cn("text-[8px] font-black uppercase px-3 py-1", req.approvalStatus === 'APPROVED' ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700")}>{req.approvalStatus}</Badge>
-                                    <span className="text-[8px] font-bold text-slate-400 uppercase mt-1">By: {req.approvedBy || req.rejectedBy}</span>
-                                    {req.rejectionReason && <p className="text-[7px] text-red-400 italic mt-1">"{req.rejectionReason}"</p>}
-                                 </div>
-                               )}
-                            </TableCell>
-                         </TableRow>
-                       ))}
-                       {filteredRequests.length === 0 && (
-                         <TableRow><TableCell colSpan={6} className="h-64 text-center opacity-30 uppercase font-black text-xs tracking-widest">Request Matrix Idle</TableCell></TableRow>
-                       )}
-                    </TableBody>
-                 </Table>
+
+              <div className="p-8">
+                 <Tabs defaultValue="direct" className="w-full">
+                    <TabsList className="bg-slate-100 p-1 rounded-none mb-6 h-10 inline-flex">
+                       <TabsTrigger value="direct" className="rounded-none px-6 h-8 font-bold text-[9px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-[#001F3D]">DIRECT WORK ORDERS</TabsTrigger>
+                       <TabsTrigger value="rework" className="rounded-none px-6 h-8 font-bold text-[9px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-[#001F3D]">REWORK REQUESTS</TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="direct" className="m-0">
+                       <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                          <Table>
+                             <TableHeader className="bg-white border-b">
+                                <TableRow>
+                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400 py-6 px-10">Requested By</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400">Identity Account</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase text-center">Budget (₹)</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase">Reason / Justification</TableHead>
+                                   <TableHead className="text-right px-10 w-48">Decision Matrix</TableHead>
+                                </TableRow>
+                             </TableHeader>
+                             <TableBody>
+                                {filteredRequests.map(req => (
+                                  <TableRow key={req.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
+                                     <TableCell className="px-10"><div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt?.toDate ? format(req.requestedAt.toDate(), 'dd.MM HH:mm') : '---'}</span></div></TableCell>
+                                     <TableCell><div className="flex flex-col"><span className="text-sm font-black text-primary uppercase">{req.customer}</span><span className="text-[9px] text-slate-400 font-bold uppercase mt-1">Type: {req.typeOfWork}</span></div></TableCell>
+                                     <TableCell className="text-center font-display font-black text-lg">₹ {parseFloat(req.allocatedBudget).toLocaleString('en-IN')}</TableCell>
+                                     <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{req.justification}"</p></TableCell>
+                                     <TableCell className="text-right px-10">
+                                        {req.approvalStatus === 'PENDING' ? (
+                                          <div className="flex justify-end gap-3">
+                                             <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                             <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize</Button>
+                                          </div>
+                                        ) : (
+                                          <div className="flex flex-col items-end gap-1">
+                                             <Badge className={cn("text-[8px] font-black uppercase px-3 py-1", req.approvalStatus === 'APPROVED' ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700")}>{req.approvalStatus}</Badge>
+                                             <span className="text-[8px] font-bold text-slate-400 uppercase mt-1">By: {req.approvedBy || req.rejectedBy}</span>
+                                          </div>
+                                        )}
+                                     </TableCell>
+                                  </TableRow>
+                                ))}
+                                {filteredRequests.length === 0 && <TableRow><TableCell colSpan={5} className="h-48 text-center opacity-30 uppercase font-black text-[10px]">No pending requests</TableCell></TableRow>}
+                             </TableBody>
+                          </Table>
+                       </div>
+                    </TabsContent>
+
+                    <TabsContent value="rework" className="m-0">
+                       <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                          <Table>
+                             <TableHeader className="bg-white border-b">
+                                <TableRow>
+                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400">Account</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase text-slate-400">Requested By</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase">Rework Justification</TableHead>
+                                   <TableHead className="text-right px-10 w-48">Decision Matrix</TableHead>
+                                </TableRow>
+                             </TableHeader>
+                             <TableBody>
+                                {filteredReworks.map(order => (
+                                  <TableRow key={order.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
+                                     <TableCell className="px-10"><span className="text-lg font-display font-black text-primary">#{order.id}</span></TableCell>
+                                     <TableCell><span className="text-sm font-black text-[#001F3D] uppercase">{order.customer}</span></TableCell>
+                                     <TableCell><div className="flex flex-col"><span className="text-sm font-black text-slate-700 uppercase">{order.reworkRequestedBy}</span><span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{order.reworkRequestedAt ? format(parseISO(order.reworkRequestedAt), 'dd.MM HH:mm') : '---'}</span></div></TableCell>
+                                     <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{order.reworkReason}"</p></TableCell>
+                                     <TableCell className="text-right px-10">
+                                        <div className="flex justify-end gap-3">
+                                           <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('REWORK'); setRejectionTargetId(order.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                           <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRework(order)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize Rework</Button>
+                                        </div>
+                                     </TableCell>
+                                  </TableRow>
+                                ))}
+                                {filteredReworks.length === 0 && <TableRow><TableCell colSpan={5} className="h-48 text-center opacity-30 uppercase font-black text-[10px]">No pending rework requests</TableCell></TableRow>}
+                             </TableBody>
+                          </Table>
+                       </div>
+                    </TabsContent>
+                 </Tabs>
               </div>
            </Card>
         </TabsContent>
       </Tabs>
-
-      <Dialog open={!!viewOrderId} onOpenChange={(open) => !open && setViewOrderId(null)}>
-        <DialogContent className="max-w-6xl h-[90vh] bg-white p-0 rounded-none overflow-hidden flex flex-col border-none shadow-2xl">
-           <DialogHeader className="sr-only">
-             <DialogTitle>Order Identity Hub</DialogTitle>
-             <DialogDescription>Full structural visualization of production thread metadata.</DialogDescription>
-           </DialogHeader>
-           <div className="flex-1 overflow-y-auto">
-              {viewOrderId && (
-                <OrderDetails 
-                  readOnly orderId={viewOrderId} orders={orders} 
-                  customers={customers} staff={users} billing={billing} 
-                  uiSettings={uiSettings!} onBack={() => setViewOrderId(null)} onSave={() => {}} 
-                />
-              )}
-           </div>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={rejectionModalOpen} onOpenChange={(open) => { setRejectionModalOpen(open); if (!open) erpRecoveryProtocol(); }}>
         <DialogContent className="max-w-md bg-white p-10 rounded-none shadow-2xl border-none">

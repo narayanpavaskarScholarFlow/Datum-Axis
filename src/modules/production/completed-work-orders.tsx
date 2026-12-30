@@ -23,7 +23,8 @@ import {
   Loader2,
   Send,
   Archive,
-  ChevronRight
+  ChevronRight,
+  UserCheck
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -47,7 +48,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
-import { useFirestore, useFirebase } from '@/firebase';
+import { useFirestore, useFirebase, updateDocumentNonBlocking } from '@/firebase';
 import { doc, serverTimestamp, arrayUnion, updateDoc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { logUserActivity } from '@/firebase/audit-logs';
@@ -78,7 +79,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
   const [rejectionNote, setRejectionNote] = useState('');
 
   const currentUserNode = users.find(u => u.id === (authUser?.uid));
-  const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
+  const isMasterAdmin = String(currentUserNode?.role || '').toUpperCase().includes('ADMIN') || currentUserNode?.id === 'admin-master-node';
 
   const completedOrders = useMemo(() => {
     return orders.filter(order => {
@@ -106,11 +107,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
   const handleRequestRework = async () => {
     const trimmedReason = reworkReason.trim();
     if (!selectedOrder || !trimmedReason) {
-      toast({ 
-        variant: "destructive", 
-        title: "Reason Required", 
-        description: "Technical justification is mandatory for rework nodes." 
-      });
+      toast({ variant: "destructive", title: "Reason Required", description: "Technical justification is mandatory." });
       return;
     }
 
@@ -155,11 +152,11 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
           severity: 'WARNING'
         });
 
-        toast({ title: "Rework Initialized", description: `Order #${selectedOrder.id} moved back to active production.` });
+        toast({ title: "Rework Initialized" });
       } else {
         await updateDoc(orderRef, {
           reworkApprovalStatus: 'PENDING',
-          reworkRequestedBy: currentUserNode?.name || 'Unknown User',
+          reworkRequestedBy: currentUserNode?.name || 'User',
           reworkRequestedAt: serverTimestamp(),
           reworkReason: trimmedReason,
           reworkTargetDate: reworkTargetDate || null,
@@ -176,7 +173,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
           severity: 'WARNING'
         });
 
-        toast({ title: "Rework Pending", description: "Rework request sent for Admin approval." });
+        toast({ title: "Rework Pending", description: "Transmitted for Admin approval." });
       }
 
       setIsReworkModalOpen(false);
@@ -184,28 +181,15 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
       setReworkReason('');
       setReworkTargetDate('');
     } catch (error: any) {
-      console.error('[REWORK_TRANSMISSION_FAILURE]', error);
-      toast({
-        variant: "destructive",
-        title: "Transmission Failed",
-        description: error.message || "Firestore rejected the rework synchronization node."
-      });
+      toast({ variant: "destructive", title: "Transmission Failed", description: error.message });
     } finally {
       setIsSubmitting(false);
       erpRecoveryProtocol();
     }
   };
 
-  const handleAdminDecision = async (order: Order, action: 'APPROVE' | 'REJECT') => {
+  const handleApproveRework = async (order: Order) => {
     if (!isMasterAdmin) return;
-    
-    if (action === 'REJECT') {
-      setSelectedOrder(order);
-      setRejectionNote('');
-      setIsRejectionModalOpen(true);
-      return;
-    }
-
     try {
       const orderRef = doc(db, 'orders', order.id);
       const currentTasks = order.routing || [];
@@ -252,7 +236,6 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
 
   const handleExecuteRejection = async () => {
     if (!selectedOrder || !rejectionNote.trim()) return;
-
     try {
       await updateDoc(doc(db, 'orders', selectedOrder.id), {
         reworkApprovalStatus: 'REJECTED',
@@ -287,12 +270,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
         </div>
         <div className="relative group w-full md:w-80">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-300" />
-          <Input 
-            placeholder="Search archive..." 
-            className="pl-10 h-10 bg-white border-slate-200 rounded-xl text-xs font-bold uppercase" 
-            value={searchTerm} 
-            onChange={(e) => setSearchTerm(e.target.value)} 
-          />
+          <Input placeholder="Search archive..." className="pl-10 h-10 bg-white border-slate-200 rounded-xl text-xs font-bold uppercase" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         </div>
       </header>
 
@@ -302,9 +280,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
               <div className="p-2 bg-[#001F3D] rounded-lg text-white shadow-lg"><History className="h-4 w-4" /></div>
               <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Master Archive Matrix</span>
            </div>
-           <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">
-              {completedOrders.length} Terminal Nodes
-           </Badge>
+           <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">{completedOrders.length} Terminal Nodes</Badge>
         </div>
 
         <div className="overflow-x-auto">
@@ -338,23 +314,15 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
                       </div>
                     ) : <span className="text-[9px] text-slate-300 italic uppercase">Manual Sync Required</span>}
                   </TableCell>
-                  <TableCell className="text-center font-display font-bold text-xs">
-                     ₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </TableCell>
+                  <TableCell className="text-center font-display font-bold text-xs">₹ {(orderExpensesMap[order.id] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</TableCell>
                   <TableCell className="text-center">
-                    <span className="text-[10px] font-code font-bold text-slate-500 uppercase">
-                      {order.completedAt ? (order.completedAt.toDate ? format(order.completedAt.toDate(), 'dd.MM.yyyy') : order.completedAt) : '---'}
-                    </span>
+                    <span className="text-[10px] font-code font-bold text-slate-500 uppercase">{order.completedAt ? (order.completedAt.toDate ? format(order.completedAt.toDate(), 'dd.MM.yyyy') : order.completedAt) : '---'}</span>
                   </TableCell>
                   <TableCell className="text-center">
                     {order.reworkApprovalStatus === 'PENDING' ? (
-                      <Badge className="bg-amber-50 text-amber-600 border-amber-200 px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest animate-pulse">
-                         REWORK PENDING
-                      </Badge>
+                      <Badge className="bg-amber-50 text-amber-600 border-amber-200 px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest animate-pulse">REWORK PENDING</Badge>
                     ) : (
-                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest">
-                         {order.status}
-                      </Badge>
+                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest">{order.status}</Badge>
                     )}
                   </TableCell>
                   <TableCell className="text-right pr-10">
@@ -368,8 +336,8 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
                         {isMasterAdmin && order.reworkApprovalStatus === 'PENDING' && (
                           <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onSelect={() => handleAdminDecision(order, 'APPROVE')} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-emerald-600"><CheckCircle2 className="h-4 w-4" /> AUTHORIZE REWORK</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => handleAdminDecision(order, 'REJECT')} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-red-600"><XCircle className="h-4 w-4" /> REJECT REQUEST</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => handleApproveRework(order)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-emerald-600"><UserCheck className="h-4 w-4" /> APPROVE REWORK</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => { setSelectedOrder(order); setRejectionNote(''); setIsRejectionModalOpen(true); }} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-red-600"><XCircle className="h-4 w-4" /> REJECT REWORK</DropdownMenuItem>
                           </>
                         )}
                       </DropdownMenuContent>
@@ -377,9 +345,6 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
                   </TableCell>
                 </TableRow>
               ))}
-              {completedOrders.length === 0 && (
-                <TableRow><TableCell colSpan={7} className="h-96 text-center opacity-30 uppercase font-black text-xs tracking-widest">Archive Empty</TableCell></TableRow>
-              )}
             </TableBody>
           </Table>
         </div>
@@ -398,12 +363,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
            <div className="p-10 space-y-8">
               <div className="space-y-3">
                  <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">Mandatory Technical Justification</Label>
-                 <Textarea 
-                   placeholder="Describe dimensional deviation or functional failure..." 
-                   className="min-h-[150px] bg-slate-50 border-none rounded-none text-xs font-medium leading-relaxed" 
-                   value={reworkReason} 
-                   onChange={(e) => setReworkReason(e.target.value)} 
-                 />
+                 <Textarea placeholder="Describe dimensional deviation or functional failure..." className="min-h-[150px] bg-slate-50 border-none rounded-none text-xs font-medium leading-relaxed" value={reworkReason} onChange={(e) => setReworkReason(e.target.value)} />
               </div>
               <div className="space-y-3">
                  <Label className="text-[10px] font-bold uppercase text-slate-500 tracking-widest ml-1">Proposed Recovery Window (Delivery Date)</Label>
@@ -411,7 +371,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
               </div>
               <div className="p-6 bg-amber-50 border border-amber-100 flex items-start gap-4">
                  <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-                 <p className="text-[10px] text-amber-700 font-bold uppercase leading-tight">Requesting rework will trigger an Admin Authorization protocol. The production thread will remain locked in Archive until approval.</p>
+                 <p className="text-[10px] text-amber-700 font-bold uppercase leading-tight">Requesting rework will trigger an Admin Authorization protocol.</p>
               </div>
               <div className="flex gap-4">
                  <Button variant="ghost" disabled={isSubmitting} className="flex-1 h-14 rounded-none font-black uppercase text-[10px]" onClick={() => setIsReworkModalOpen(false)}>Abort</Button>
@@ -429,24 +389,16 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
         <DialogContent className="max-w-md bg-white border-none shadow-2xl rounded-none p-0 overflow-hidden">
           <DialogHeader className="p-8 bg-red-600 text-white flex flex-row items-center gap-4">
              <AlertTriangle className="h-10 w-10" />
-             <div>
-                <DialogTitle className="text-xl font-display font-black uppercase">Rejection Protocol</DialogTitle>
-                <DialogDescription className="text-white/40 font-bold text-[8px] uppercase tracking-widest mt-1">Order Node: #{selectedOrder?.id}</DialogDescription>
-             </div>
+             <div><DialogTitle className="text-xl font-display font-black uppercase">Rejection Protocol</DialogTitle></div>
           </DialogHeader>
           <div className="p-10 space-y-6">
              <div className="space-y-3">
                 <Label className="text-[10px] font-bold uppercase text-slate-400">Rejection Note</Label>
-                <Textarea 
-                  placeholder="State the reason for authorization denial..." 
-                  className="bg-slate-50 border-none rounded-none text-xs"
-                  value={rejectionNote}
-                  onChange={(e) => setRejectionNote(e.target.value)}
-                />
+                <Textarea placeholder="Denial reason..." className="bg-slate-50 border-none rounded-none text-xs" value={rejectionNote} onChange={(e) => setRejectionNote(e.target.value)} />
              </div>
              <div className="flex gap-4 pt-4">
                 <Button variant="ghost" className="flex-1 h-12 rounded-none font-bold uppercase text-[9px]" onClick={() => setIsRejectionModalOpen(false)}>Cancel</Button>
-                <Button disabled={!rejectionNote.trim()} className="flex-1 bg-red-600 text-white h-12 rounded-none font-black uppercase text-[9px] shadow-lg shadow-red-600/20" onClick={handleExecuteRejection}>Reject Request</Button>
+                <Button disabled={!rejectionNote.trim()} className="flex-1 bg-red-600 text-white h-12 rounded-none font-black uppercase text-[9px] shadow-lg" onClick={handleExecuteRejection}>Reject Request</Button>
              </div>
           </div>
         </DialogContent>
