@@ -66,7 +66,7 @@ import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking, useCollection, useMemoFirebase } from '@/firebase';
-import { doc, collection, setDoc, runTransaction, getDoc } from 'firebase/firestore';
+import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
@@ -116,6 +116,7 @@ export function ShopFloorOrders({
   const [rejectionModalOpen, setRejectionModalOpen] = useState(false);
   const [rejectionTargetId, setRejectionTargetId] = useState<string | null>(null);
   const [rejectionNote, setRejectionNote] = useState('');
+  const [rejectMode, setRejectMode] = useState<'NEW_WO' | 'REWORK'>('NEW_WO');
 
   const currentUserNode = users.find(u => u.id === (authUser?.uid));
   const isMasterAdmin = currentUserNode?.role === 'Master Admin' || currentUserNode?.role === 'Super Master Admin' || currentUserNode?.id === 'admin-master-node';
@@ -137,12 +138,12 @@ export function ShopFloorOrders({
 
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
+      const isCompleted = order.status === 'Completed' || order.status === 'COMPLETED' || order.status === 'Delivered';
       const matchesSearch = (order.id || '').includes(searchTerm) || 
                            (order.customer || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
                            (order.customerCode || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
                            (order.poNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
-      const isTerminal = order.status === 'Delivered';
-      return matchesSearch && !isTerminal;
+      return matchesSearch && !isCompleted;
     });
   }, [orders, searchTerm]);
 
@@ -191,14 +192,14 @@ export function ShopFloorOrders({
         (orderToCreate as any).approvalStatus = 'APPROVED';
         (orderToCreate as any).justification = request.justification;
         (orderToCreate as any).approvedBy = currentUserNode?.name;
-        (orderToCreate as any).approvedAt = new Date().toISOString();
+        (orderToCreate as any).approvedAt = serverTimestamp();
 
         transaction.set(doc(db, 'orders', finalId), orderToCreate);
         transaction.set(counterRef, { current: nextSerial }, { merge: true });
         transaction.update(doc(db, 'work_order_requests', request.id), { 
           approvalStatus: 'APPROVED', 
           approvedBy: currentUserNode?.name,
-          approvedAt: new Date().toISOString(),
+          approvedAt: serverTimestamp(),
           createdWorkOrderId: finalId
         });
 
@@ -226,12 +227,22 @@ export function ShopFloorOrders({
   const handleRejectOrder = async () => {
     if (!isMasterAdmin || !rejectionTargetId || !rejectionNote) return;
     try {
-      await setDoc(doc(db, 'work_order_requests', rejectionTargetId), {
-        approvalStatus: 'REJECTED',
-        rejectedBy: currentUserNode?.name,
-        rejectedAt: new Date().toISOString(),
-        rejectionReason: rejectionNote
-      }, { merge: true });
+      if (rejectMode === 'REWORK') {
+        // Handle Rework Rejection
+        updateDocumentNonBlocking(doc(db, 'orders', rejectionTargetId), {
+          reworkApprovalStatus: 'REJECTED',
+          rejectionReason: rejectionNote,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        // Handle New WO Request Rejection
+        await setDoc(doc(db, 'work_order_requests', rejectionTargetId), {
+          approvalStatus: 'REJECTED',
+          rejectedBy: currentUserNode?.name,
+          rejectedAt: serverTimestamp(),
+          rejectionReason: rejectionNote
+        }, { merge: true });
+      }
 
       logUserActivity(db, {
         userName: currentUserNode?.name,
@@ -239,11 +250,11 @@ export function ShopFloorOrders({
         module: 'Work Orders',
         action: 'REJECT',
         recordId: rejectionTargetId,
-        details: `Direct WO Request rejected: ${rejectionNote}`,
+        details: `Rejected ${rejectMode === 'REWORK' ? 'Rework' : 'Direct WO'} Request: ${rejectionNote}`,
         severity: 'WARNING'
       });
 
-      toast({ variant: "destructive", title: "Request Rejected", description: "Feedback node transmitted." });
+      toast({ variant: "destructive", title: "Request Rejected" });
     } finally {
       setRejectionModalOpen(false); 
       setRejectionNote(''); 
@@ -293,6 +304,7 @@ export function ShopFloorOrders({
       case 'Draft': return "bg-slate-100 text-slate-500 border-slate-200";
       case 'Planning': return "bg-blue-50 text-blue-600 border-blue-100";
       case 'Production': return "bg-orange-50 text-orange-700 border-orange-100";
+      case 'REWORK': return "bg-red-50 text-red-700 border-red-200 animate-pulse";
       case 'Inspection': return "bg-purple-50 text-purple-700 border-purple-100";
       case 'Dispatch': return "bg-emerald-50 text-emerald-700 border-emerald-100";
       case 'Completed': return "bg-[#001F3D] text-white border-[#001F3D]";
@@ -408,8 +420,8 @@ export function ShopFloorOrders({
                  <div className="flex items-center gap-4">
                     <div className="p-3 bg-red-600 rounded-xl text-white shadow-lg"><UserCheck className="h-6 w-6" /></div>
                     <div>
-                       <h3 className="text-xl font-display font-black text-[#001F3D] uppercase">Direct WO Approvals</h3>
-                       <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Stand-alone production nodes awaiting Admin authorization.</p>
+                       <h3 className="text-xl font-display font-black text-[#001F3D] uppercase">Authorization Matrix</h3>
+                       <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Direct WO and Rework authorizations.</p>
                     </div>
                  </div>
                  <div className="flex bg-white p-1 rounded-xl border border-slate-200 shadow-inner">
@@ -434,7 +446,7 @@ export function ShopFloorOrders({
                        {filteredRequests.map(req => (
                          <TableRow key={req.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all group">
                             <TableCell className="px-10">
-                               <div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt}</span></div>
+                               <div className="flex flex-col"><span className="text-sm font-black text-[#001F3D] uppercase">{req.requestedBy}</span><span className="text-[8px] text-slate-400 font-code font-bold mt-1">{req.requestedAt?.toDate ? format(req.requestedAt.toDate(), 'dd.MM HH:mm') : '---'}</span></div>
                             </TableCell>
                             <TableCell>
                                <div className="flex flex-col"><span className="text-sm font-black text-primary uppercase">{req.customer}</span><span className="text-[9px] text-slate-400 font-bold uppercase mt-1">Code: {req.customerShortCode}</span></div>
@@ -447,7 +459,7 @@ export function ShopFloorOrders({
                             <TableCell className="text-right px-10">
                                {req.approvalStatus === 'PENDING' ? (
                                  <div className="flex justify-end gap-3">
-                                    <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
+                                    <Button variant="outline" size="sm" className="rounded-xl h-10 px-4 border-slate-200 text-red-500 hover:bg-red-50 font-black text-[9px] uppercase" onClick={() => { setRejectMode('NEW_WO'); setRejectionTargetId(req.id); setRejectionModalOpen(true); }}><XCircle className="h-4 w-4 mr-2" /> Reject</Button>
                                     <Button size="sm" className="rounded-xl h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[9px] uppercase shadow-lg shadow-emerald-500/20" onClick={() => handleApproveRequest(req)}><CheckCircle2 className="h-4 w-4 mr-2" /> Authorize</Button>
                                  </div>
                                ) : (

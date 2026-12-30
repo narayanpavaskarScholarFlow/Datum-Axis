@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -30,7 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Order, RoutingOperation, SystemUser, Machine, ChatRoom, ChatMessage, DropdownOption, UISettings } from '@/lib/types';
 import { useFirestore, useDoc, setDocumentNonBlocking, useMemoFirebase, useCollection } from '@/firebase';
-import { doc, collection, increment } from 'firebase/firestore';
+import { doc, collection, increment, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { DatePicker } from '@/components/ui/date-picker';
 import { parseISO, isValid, isAfter, format, isBefore, startOfDay } from 'date-fns';
@@ -147,7 +148,7 @@ export function OperationsStatus({
   }, [orderData?.startDate, orderData?.endDate]);
 
   const handleUpdateOp = (idx: number, updates: Partial<RoutingOperation>) => {
-    if (readOnly) return;
+    if (readOnly || !orderData) return;
     const newRouting = [...operations];
     const opToUpdate = { ...newRouting[idx], ...updates };
 
@@ -173,7 +174,27 @@ export function OperationsStatus({
     const activeOps = newRouting.filter(o => o.status !== 'NA');
     const completedCount = activeOps.filter(o => o.status === 'Completed').length;
     const calculatedProgress = activeOps.length > 0 ? Math.round((completedCount / activeOps.length) * 100) : 0;
-    setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), { routing: newRouting, progress: calculatedProgress, status: calculatedProgress === 100 ? 'Completed' : calculatedProgress > 0 ? 'Active' : 'Pending' }, { merge: true });
+
+    let nextStatus = calculatedProgress === 100 ? 'Completed' : calculatedProgress > 0 ? 'Production' : 'Planning';
+    
+    // RULE 1: Auto-Move to Completed when 100% Progress AND Sales Invoice exists
+    if (calculatedProgress === 100 && orderData.invoiceId) {
+      nextStatus = 'COMPLETED';
+    }
+
+    const orderUpdate: any = { 
+      routing: newRouting, 
+      progress: calculatedProgress, 
+      status: nextStatus,
+      updatedAt: serverTimestamp()
+    };
+
+    if (nextStatus === 'COMPLETED' && orderData.status !== 'COMPLETED') {
+      orderUpdate.completedAt = serverTimestamp();
+      toast({ title: "Order Archived", description: "All tasks finalized and commercial sync verified." });
+    }
+
+    setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), orderUpdate, { merge: true });
   };
 
   const handleAddOp = () => {
@@ -322,7 +343,7 @@ export function OperationsStatus({
                       </TableCell>
                       <TableCell className="px-4"><Input readOnly={readOnly} className="h-10 border-none bg-slate-50 dark:bg-slate-900 text-[10px] font-medium rounded-lg px-2" value={op.remarks || ''} onChange={(e) => handleUpdateOp(idx, { remarks: e.target.value })} placeholder="..." /></TableCell>
                       <TableCell className="text-right px-4">
-                         {!readOnly && <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded-xl" onClick={() => { const news = operations.filter(o => o.id !== op.id); saveRouting(news); }}><Trash2 className="h-5 w-5" /></Button>}
+                         {!readOnly && <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded-xl" onClick={() => { const news = operations.filter(o => o.id !== op.id); setDocumentNonBlocking(doc(db, 'orders', selectedWorkOrder!), { routing: news }, { merge: true }); }}><Trash2 className="h-5 w-5" /></Button>}
                       </TableCell>
                     </TableRow>
                   ))}

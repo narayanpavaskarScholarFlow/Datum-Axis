@@ -285,7 +285,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           productionLead: lead || 'Unassigned',
           requestedBy: currentUserNode?.name || 'System User',
           requestedById: authUser?.uid || '',
-          requestedAt: new Date().toISOString(),
+          requestedAt: serverTimestamp(),
           approvalStatus: 'PENDING',
           isDirectWO: true,
           items: orderItems
@@ -303,7 +303,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           severity: 'INFO'
         });
 
-        toast({ title: "Request Transmitted", description: "Direct Work Order submitted for Admin approval." });
+        toast({ title: "Request Transmitted", description: "Direct Work Order submitted for Admin approval. It will be created once approved." });
         onBack();
         return;
       }
@@ -318,16 +318,30 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
         const finalId = isNew ? `${customerCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}` : displayId;
 
+        const existingOrder = isNew ? null : orders.find(o => o.id === orderId);
+        const currentProgress = existingOrder?.progress || 0;
+        
+        // RULE 1: Auto-move logic during save
+        let nextStatus = status;
+        let completedAt = existingOrder?.completedAt || null;
+
+        if (currentProgress === 100 && (poId || quotationId)) {
+          // If 100% and commercially linked
+          nextStatus = 'COMPLETED';
+          completedAt = serverTimestamp();
+        }
+
         const orderToSave: Order = {
           id: finalId,
           customer, customerId, customerCode,
           poNumber, poId, quotationId, jobWorkId, typeOfWork,
           startDate: formatDate(startDateStr), endDate: formatDate(endDateStr),
-          priority, status: status, owner: lead || 'Unassigned', projectOwner: projectOwner || 'Not Assigned',
+          priority, status: nextStatus, owner: lead || 'Unassigned', projectOwner: projectOwner || 'Not Assigned',
           targetBudget: targetBudget || '0', items: orderItems,
-          progress: isNew ? 0 : (orders.find(o => o.id === orderId)?.progress || 0),
-          amountSpent: isNew ? '₹ 0.00' : (orders.find(o => o.id === orderId)?.amountSpent || '₹ 0.00'),
-          routing: isNew ? [] : (orders.find(o => o.id === orderId)?.routing || [])
+          progress: currentProgress,
+          amountSpent: existingOrder?.amountSpent || '₹ 0.00',
+          routing: existingOrder?.routing || [],
+          completedAt: completedAt
         };
 
         if (isDirectWO) {

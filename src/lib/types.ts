@@ -41,7 +41,8 @@ import {
   LayoutGrid,
   Edit3,
   Trash2,
-  CreditCard
+  CreditCard,
+  CheckCircle2
 } from 'lucide-react';
 
 export type PermissionLevel = 'none' | 'read' | 'edit' | 'full';
@@ -50,7 +51,7 @@ export type ViewType =
   | 'overview' | 'analytics' | 'activity' | 'sqcdp' 
   | 'institutional-intelligence' | 'operational-quick-links' | 'customer-master' | 'vendor-master' | 'product-master' | 'payments'
   | 'messages' | 'messages-important' | 'messages-archived'
-  | 'orders' | 'order-details' | 'operations' | 'production-planner' | 'gantt' | 'quality' | 'inventory' | 'work-log'
+  | 'orders' | 'order-details' | 'operations' | 'production-planner' | 'gantt' | 'quality' | 'inventory' | 'work-log' | 'completed-orders'
   | 'machine-utilization' | 'my-portal' | 'hr'
   | 'experience-studio' | 'users' | 'user-detail' | 'print-templates' | 'settings'
   | 'smart-quote' | 'strategy-hub' | 'job-work'
@@ -98,7 +99,7 @@ export interface Order {
   startDate: string;
   endDate: string;
   priority: 'High' | 'Medium' | 'Low';
-  status: 'Draft' | 'Planning' | 'Production' | 'Inspection' | 'Dispatch' | 'Completed' | 'Delivered' | 'Active' | 'Pending' | 'Ready for Delivery' | 'Delayed';
+  status: 'Draft' | 'Planning' | 'Production' | 'Inspection' | 'Dispatch' | 'Completed' | 'Delivered' | 'Active' | 'Pending' | 'Ready for Delivery' | 'Delayed' | 'REWORK';
   owner?: string;
   projectOwner?: string;
   progress: number;
@@ -113,6 +114,19 @@ export interface Order {
   typeOfWork?: string;
   workTypeCode?: string;
   deliveredAt?: string;
+  isInvoiced?: boolean;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  completedAt?: any;
+  reworkApprovalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reworkRequestedBy?: string;
+  reworkRequestedAt?: string;
+  reworkReason?: string;
+  reworkApprovedBy?: string;
+  reworkApprovedAt?: string;
+  reworkCount?: number;
+  reworkTargetDate?: string;
+  rejectionReason?: string;
 }
 
 export interface RoutingOperation {
@@ -644,9 +658,10 @@ export const ACCESS_NODES: { id: ViewType | string; label: string; category: str
   { id: 'sqcdp', label: 'Performance Analytics', category: 'Strategic Hub', icon: LineChart },
   { id: 'team-matrix', label: 'My Team Matrix', category: 'Strategic Hub', icon: Users },
   { id: 'orders', label: 'Master Orders', category: 'Production Management', icon: ShoppingCart },
+  { id: 'completed-orders', label: 'Completed Orders', category: 'Production Management', icon: CheckCircle2 },
+  { id: 'operations', label: 'Work Order Planner', category: 'Production Management', icon: Layers },
   { id: 'production-planner', label: 'Mass Production', category: 'Production Management', icon: Factory },
   { id: 'gantt', label: 'Visual Timeline', category: 'Production Management', icon: LayoutGrid },
-  { id: 'operations', label: 'Operational Spreadsheet', category: 'Production Management', icon: Layers },
   { id: 'weekly-plan', label: 'Master Schedule', category: 'Production Management', icon: Calendar },
   { id: 'work-log', label: 'Daily Work Logs', category: 'Production Management', icon: ClipboardList },
   { id: 'quality', label: 'Quality Hub', category: 'Quality Hub', icon: ShieldCheck },
@@ -688,6 +703,7 @@ export const STAGE2_TABS: Record<string, {id: string, label: string}[]> = {
   ],
   'mod-ph': [
     { id: 'orders', label: 'Work Orders' },
+    { id: 'completed-orders', label: 'Completed Orders' },
     { id: 'operations', label: 'Work Order Planner' },
     { id: 'production-planner', label: 'Production Planner' },
     { id: 'gantt', label: 'Timeline' },

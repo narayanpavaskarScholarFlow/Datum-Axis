@@ -23,6 +23,7 @@ const BillingManagement = dynamic(() => import('@/modules/financial/billing-mana
 const ReportCenter = dynamic(() => import('@/modules/financial/reports/report-center').then(m => m.ReportCenter), { ssr: false });
 
 const ShopFloorOrders = dynamic(() => import('@/modules/production/shop-floor-orders').then(m => m.ShopFloorOrders), { ssr: false });
+const CompletedWorkOrders = dynamic(() => import('@/modules/production/completed-work-orders').then(m => m.CompletedWorkOrders), { ssr: false });
 const OrderDetails = dynamic(() => import('@/modules/production/order-details').then(m => m.OrderDetails), { ssr: false });
 const OperationsStatus = dynamic(() => import('@/modules/production/operations-status').then(m => m.OperationsStatus), { ssr: false });
 const ProductionPlanner = dynamic(() => import('@/modules/production/production-planner').then(m => m.ProductionPlanner), { ssr: false });
@@ -52,7 +53,7 @@ const JobWorkHub = dynamic(() => import('@/modules/strategic/job-work-hub').then
 import { LoginScreen } from '@/components/login-screen';
 import { Toaster } from '@/components/ui/toaster';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { LogOut, User as UserIcon, ChevronRight, Menu, RefreshCw, ShieldAlert, WifiOff } from 'lucide-react';
+import { LogOut, User as UserIcon, ChevronRight, Menu, RefreshCw, ShieldAlert, WifiOff, CheckCircle2 } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -125,6 +126,7 @@ const VIEW_CONFIG: Record<ViewType | string, ViewMetadata> = {
   'messages-important': { title: 'Critical Protocols', category: 'Messaging Hub' },
   'messages-archived': { title: 'Legacy Archives', category: 'Messaging Hub' },
   orders: { title: 'Work Orders', category: 'Production Hub' },
+  'completed-orders': { title: 'Completed Work Orders', category: 'Production Hub' },
   'order-details': { title: 'Order Identity', category: 'Production Hub' },
   operations: { title: 'Operations Status', category: 'Production Hub' },
   'production-planner': { title: 'Production Planner', category: 'Production Hub' },
@@ -519,6 +521,7 @@ function IndustrialERPInternal() {
                 {currentView === 'purchase-order' && <BillingManagement currentUser={currentUserData.id} customers={customers || []} vendors={vendors || []} records={billing || []} products={products || []} users={usersData || []} onSaveRecord={handleSaveRecord} onDeleteRecord={handleDeleteRecord} uiSettings={uiSettings} orders={orders || []} inventory={inventory || []} permissions={effectivePermissions} initialTab="purchase_order" onNavigateToWorkOrder={handleNavigateToWorkOrder} enableReports={false} />}
                 {currentView === 'payments' && <ReportCenter billing={billing || []} orders={orders || []} products={products || []} users={usersData || []} vendors={vendors || []} customers={customers || []} />}
                 {currentView === 'orders' && <ShopFloorOrders orders={orders || []} billing={billing || []} logs={logs || []} machines={machines || []} initialSearch={orderSearchTerm} onNavigateToOrderDetails={(id) => { setSelectedOrderId(id); handleViewChange('order-details'); }} onNavigateToOperations={(id) => { handleViewChange('operations'); }} users={usersData || []} uiSettings={uiSettings} customers={customers || []} jobWorks={jobWorks || []} permissions={effectivePermissions} />}
+                {currentView === 'completed-orders' && <CompletedWorkOrders orders={orders || []} billing={billing || []} users={usersData || []} onNavigateToOperations={(id) => handleViewChange('operations')} />}
                 {currentView === 'order-details' && <OrderDetails readOnly={effectivePermissions['order-details'] === 'read'} orderId={selectedOrderId} prefilledData={prefilledWorkOrder} orders={orders || []} customers={customers || []} staff={usersData || []} billing={billing || []} onBack={() => { handleViewChange('orders'); setPrefilledWorkOrder(null); }} onSave={(o) => { handleSaveOrder(o); setPrefilledWorkOrder(null); }} uiSettings={uiSettings} />}
                 {currentView === 'operations' && <OperationsStatus readOnly={effectivePermissions['operations-status'] === 'read'} uiSettings={uiSettings} initialOrderId={selectedOrderId} orders={orders || []} users={usersData || []} machines={machines || []} currentUserData={currentUserData} />}
                 {currentView === 'production-planner' && <ProductionPlanner batches={[]} orders={orders || []} machines={machines || []} users={usersData || []} onSaveBatch={(b)=>setDocumentNonBlocking(doc(db, 'production_batches', b.id), b, { merge: true })} onDeleteBatch={(id)=>deleteDocumentNonBlocking(doc(db, 'production_batches', id))} />}
