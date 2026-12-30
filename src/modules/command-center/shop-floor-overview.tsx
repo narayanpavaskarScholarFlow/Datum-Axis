@@ -36,7 +36,8 @@ import {
   ShieldAlert,
   Archive,
   Search,
-  Filter
+  Filter,
+  Truck
 } from 'lucide-react';
 import { Order, Machine, QualityReport, WorkLogEntry, InventoryItem, BillingRecord, PermissionLevel, SystemUser } from '@/lib/types';
 import { cn, erpRecoveryProtocol } from '@/lib/utils';
@@ -340,7 +341,7 @@ export function ShopFloorOverview({ orders, reports, logs, machines, inventory, 
                 {(pulseTab === 'today' ? stats.taskPulse.today : stats.taskPulse.delayed).map((task, i) => (
                   <div key={i} className="p-4 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between group hover:bg-white hover:border-primary/20 transition-all">
                      <div className="space-y-1">
-                        <p className="text-[11px] font-black text-[#001F3D] uppercase leading-tight">{task.name}</p>
+                        <p className="text-11px font-black text-[#001F3D] uppercase leading-tight">{task.name}</p>
                         <div className="flex items-center gap-2">
                            <Badge variant="outline" className="text-[7px] font-black border-slate-200 text-slate-400">WO_{task.orderId}</Badge>
                            <span className="text-[8px] font-bold text-slate-400 uppercase truncate max-w-[80px]">{task.customer}</span>
@@ -385,7 +386,7 @@ export function ShopFloorOverview({ orders, reports, logs, machines, inventory, 
                      <div className="flex justify-between items-start">
                         <div className="flex items-center gap-3">
                            <div className="h-8 w-8 rounded-lg bg-slate-100 flex items-center justify-center text-[10px] font-black text-slate-400">{u.name[0]}</div>
-                           <span className="text-[11px] font-bold text-slate-700 uppercase truncate max-w-[100px]">{u.name}</span>
+                           <span className="text-11px font-bold text-slate-700 uppercase truncate max-w-[100px]">{u.name}</span>
                         </div>
                         <Badge className={cn("text-[7px] font-black", isOverloaded ? 'bg-[#E10600] text-white' : 'bg-slate-900 text-white')}>{tasks} TASKS</Badge>
                      </div>
@@ -472,4 +473,3 @@ export function ShopFloorOverview({ orders, reports, logs, machines, inventory, 
     </div>
   );
 }
-
