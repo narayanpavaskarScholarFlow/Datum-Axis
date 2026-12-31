@@ -69,9 +69,33 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNonBlocking, useCollection, useMemoFirebase } from '@/firebase';
 import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp, arrayUnion, updateDoc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
-import { OrderDetails } from '@/modules/production/order-details';
 import { logUserActivity } from '@/firebase/audit-logs';
 import { format, parseISO, isValid } from 'date-fns';
+
+/**
+ * Institutional Date Node Formatter
+ * Safely handles Firestore Timestamps, ISO Strings, and Native Date objects.
+ * Prevents "dateString.split is not a function" errors in the Decision Matrix.
+ */
+function formatSafeDate(ts: any, pattern: string = 'dd.MM HH:mm') {
+  if (!ts) return '---';
+  let date: Date;
+  
+  if (ts && typeof ts.toDate === 'function') {
+    date = ts.toDate();
+  } else if (ts && ts.seconds !== undefined) {
+    date = new Date(ts.seconds * 1000);
+  } else {
+    // String or Number fallback
+    date = parseISO(String(ts));
+    if (!isValid(date)) {
+      date = new Date(ts);
+    }
+  }
+  
+  if (!isValid(date)) return '---';
+  return format(date, pattern);
+}
 
 interface ShopFloorOrdersProps {
   orders: Order[];
@@ -372,7 +396,7 @@ export function ShopFloorOrders({
                className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl transition-all" 
                onClick={() => setActiveMainTab('approvals')}
              >
-               <ArrowLeft className="h-4 w-4" /> BACK
+               <ArrowLeft className="h-4 w-4" /> BACK TO APPROVALS
              </Button>
           )}
           
@@ -545,7 +569,7 @@ export function ShopFloorOrders({
                                      <TableCell>
                                        <div className="flex flex-col">
                                           <span className="text-sm font-black text-slate-700 uppercase">{order.reworkRequestedBy}</span>
-                                          <span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{order.reworkRequestedAt ? format(parseISO(order.reworkRequestedAt), 'dd.MM HH:mm') : '---'}</span>
+                                          <span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{formatSafeDate(order.reworkRequestedAt)}</span>
                                        </div>
                                      </TableCell>
                                      <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{order.reworkReason}"</p></TableCell>
