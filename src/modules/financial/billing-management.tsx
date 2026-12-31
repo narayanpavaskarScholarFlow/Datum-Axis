@@ -71,8 +71,6 @@ import {
   CalendarCheck,
   MessageCircleMore,
   AlertTriangle,
-  Eye,
-  EyeOff,
   Archive,
   CircleDot
 } from 'lucide-react';
@@ -372,7 +370,7 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
            showPageBorder ? 'border-[1.5px] border-[#0B3B73] print:border-[1.5px] print:border-[#0B3B73]' : 'border-0 print:border-0'
          )} 
          style={{ 
-           border: showPageBorder ? '1.5px solid #0B3B73' : 'none', 
+           border: showPageBorder ? `${layout.pageBorderWidth || 1.5}px ${layout.pageBorderStyle || 'solid'} ${layout.pageBorderColor || '#0B3B73'}` : 'none', 
            padding: '8mm', 
            minHeight: 'calc(297mm - 20mm)', 
            boxSizing: 'border-box', 
@@ -573,8 +571,6 @@ const FullPageEditor = ({
   remainingBalance: number;
 }) => {
   const {toast} = useToast();
-  const [isConfirmCloseOpen, setIsConfirmCloseOpen] = useState(false);
-
   const isRevised = useMemo(() => (parseInt(formData.revisionNumber || '0', 10) > 0), [formData.revisionNumber]);
   const isAccountPayable = activeTab === 'outward_payment';
   const isAccountReceivable = activeTab === 'inward_payment';
@@ -1280,6 +1276,16 @@ const FullPageEditor = ({
           </div>
         </div>
       </div>
+
+      <div id="quotation-print-matrix" className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
+        {(printData || formData) && (
+          <DynamicA4Renderer 
+            record={printData || formData} 
+            layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [], showPageBorder: true, pageBorderWidth: 1.5, pageBorderStyle: 'solid', pageBorderColor: '#0B3B73' } as any} 
+            uiSettings={uiSettings} 
+          />
+        )}
+      </div>
     </div>
   );
 };
@@ -1512,9 +1518,8 @@ export function BillingManagement({
       if (!data?.number) throw new Error("Document identity not initialized.");
       
       setIsGeneratingPDF(true);
-      setPrintData(data); // Sync local print state to hidden renderer
+      setPrintData(data); 
       
-      // Node Synchronization: Wait for assets and fonts to flush to DOM
       await new Promise(resolve => setTimeout(resolve, 800));
       
       const element = document.getElementById('quotation-print-matrix');
@@ -1822,7 +1827,11 @@ export function BillingManagement({
       {/* HIDDEN PERSISTENT PRINT MATRIX NODE */}
       <div id="quotation-print-matrix" className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
         {(printData || formData) && (
-          <DynamicA4Renderer record={printData || formData} layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [], showPageBorder: true } as any} uiSettings={uiSettings} />
+          <DynamicA4Renderer 
+            record={printData || formData} 
+            layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [], showPageBorder: true, pageBorderWidth: 1.5, pageBorderStyle: 'solid', pageBorderColor: '#0B3B73' } as any} 
+            uiSettings={uiSettings} 
+          />
         )}
       </div>
 

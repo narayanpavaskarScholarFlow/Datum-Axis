@@ -456,6 +456,7 @@ export interface UISettings {
   erpEmailPassword?: string;
   erpSmtpHost?: string;
   erpSmtpPort?: number;
+  erpSmtpSecure?: boolean;
   erpBankName?: string;
   erpBankAccountNumber?: string;
   erpBankIFSC?: string;
@@ -498,6 +499,9 @@ export interface PrintLayout {
   isPublished: boolean;
   isDraft: boolean;
   showPageBorder?: boolean;
+  pageBorderWidth?: number;
+  pageBorderStyle?: 'solid' | 'double' | 'dashed' | 'dotted';
+  pageBorderColor?: string;
   status?: 'Published' | 'Active' | 'Archived' | 'Draft';
   version: number;
   publishedBy?: string;

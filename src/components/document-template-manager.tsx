@@ -100,13 +100,27 @@ const FONT_FAMILIES = [
   { name: 'Times New Roman', value: 'Times New Roman' },
 ];
 
+const BORDER_STYLES = [
+  { label: 'Classic Solid', value: 'solid' },
+  { label: 'Formal Double', value: 'double' },
+  { label: 'Dashed Matrix', value: 'dashed' },
+  { label: 'Dotted Trace', value: 'dotted' },
+];
+
+const BORDER_COLORS = [
+  { label: 'Deep Navy', value: '#0B3B73' },
+  { label: 'Charcoal', value: '#1E293B' },
+  { label: 'Solid Black', value: '#000000' },
+  { label: 'Slate Gray', value: '#64748B' },
+];
+
 const SECTION_LIBRARY = [
   { id: 'logo', label: 'Company Logo' },
   { id: 'companyInfo', label: 'Company Info' },
   { id: 'title', label: 'Document Title' },
   { id: 'docNumber', label: 'Doc Number' },
   { id: 'docDate', label: 'Doc Date' },
-  { id: 'validityDate', label: 'Validity Date' }, // ES-23: Positioned after Doc Date
+  { id: 'validityDate', label: 'Validity Date' }, 
   { id: 'billTo', label: 'Bill To' },
   { id: 'shipTo', label: 'Ship To' },
   { id: 'productMatrix', label: 'Product Matrix' },
@@ -183,7 +197,7 @@ const DynamicA4Renderer = ({
       case 'title': return <h2 className="font-display font-black uppercase text-[#001F3D] pointer-events-none">{record.type?.replace('_', ' ')}</h2>;
       case 'docNumber': return <p className="font-code font-bold text-[#001F3D] pointer-events-none">#{record.number || record.id}</p>;
       case 'docDate': return <p className="font-bold text-slate-500 uppercase tracking-tighter pointer-events-none">DATE: {record.date || record.startDate}</p>;
-      case 'validityDate': return <p className="font-bold text-slate-500 uppercase tracking-tighter pointer-events-none">VALID UNTIL: {record.dueDate || record.endDate || '---'}</p>; // ES-23: Data Binding
+      case 'validityDate': return <p className="font-bold text-slate-500 uppercase tracking-tighter pointer-events-none">VALID UNTIL: {record.dueDate || record.endDate || '---'}</p>;
       case 'billTo': return (
         <div className="space-y-1 text-slate-700 uppercase pointer-events-none">
            <p className="text-[11px] font-black text-[#001F3D]">{record.customerName || record.customer}</p>
@@ -212,11 +226,8 @@ const DynamicA4Renderer = ({
                    <td className="text-center py-4 border-r border-slate-100 align-top text-slate-300">{idx+1}</td>
                    <td className="p-2 border-r border-slate-100">
                       <div className="flex flex-col gap-2 items-start">
-                        {/* 1. PART NAME */}
                         <span className="text-[#001F3D] font-black uppercase leading-tight">{item.description}</span>
-                        {/* 2. PART DESCRIPTION */}
                         {item.note && <span className="text-[7px] text-slate-500 font-medium normal-case whitespace-pre-wrap leading-relaxed">{item.note}</span>}
-                        {/* 3. PART IMAGE */}
                         {item.imageUrl && (
                           <div className="w-[30mm] h-[25mm] bg-white border border-slate-100 p-1 shrink-0 flex items-center justify-center overflow-hidden">
                             <img src={item.imageUrl} className="max-h-full max-w-full object-contain" alt="Product" />
@@ -309,12 +320,12 @@ const DynamicA4Renderer = ({
       className={cn(
         "relative bg-white mx-auto flex flex-col shadow-2xl touch-none", 
         layout.orientation === 'landscape' ? "w-[297mm]" : "w-[210mm]",
-        isPickAndPlaceActive && "cursor-crosshair",
-        showBorder ? "border-[1.5px] border-[#0B3B73]" : "border-none"
+        isPickAndPlaceActive && "cursor-crosshair"
       )} 
       style={{ 
         minHeight: layout.orientation === 'landscape' ? '210mm' : '297mm',
-        boxSizing: 'border-box'
+        boxSizing: 'border-box',
+        border: showBorder ? `${layout.pageBorderWidth || 1.5}px ${layout.pageBorderStyle || 'solid'} ${layout.pageBorderColor || '#0B3B73'}` : 'none'
       }}
     >
        {backgroundSections.map(s => (
@@ -408,7 +419,6 @@ const DynamicA4Renderer = ({
          </div>
        )}
 
-       {/* Pick & Place Ghost Preview */}
        {ghostElement && (
          <div 
            className="absolute border-2 border-primary border-dashed bg-primary/5 pointer-events-none z-[100] flex items-center justify-center"
@@ -439,12 +449,10 @@ export function DocumentTemplateManager({
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(0.7);
 
-  // Pick & Place State
   const [isPickAndPlaceActive, setIsPickAndPlaceActive] = useState(false);
   const [placementSectionId, setPlacementSectionId] = useState<string | null>(null);
   const [ghostElement, setGhostElement] = useState<{ x: number, y: number, label: string } | null>(null);
 
-  // Dragging State
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number, y: number } | null>(null);
 
@@ -479,7 +487,6 @@ export function DocumentTemplateManager({
   useEffect(() => {
     const existing = uiSettings.allLayouts?.find(l => l.documentType === selectedDocType && l.isDraft);
     if (existing) {
-      // ES-23 Reconciliation Logic: Ensure newly added library sections are incorporated into the active draft.
       const existingIds = new Set(existing.sections.map(s => s.id));
       const missingSections = SECTION_LIBRARY
         .filter(lib => !existingIds.has(lib.id))
@@ -492,7 +499,7 @@ export function DocumentTemplateManager({
           fontSize: 10,
           fontWeight: 'normal',
           textAlign: 'left' as const,
-          visible: false, // Default new sections to hidden in existing templates
+          visible: false,
           locked: false,
           opacity: lib.id === 'watermark' ? 0.05 : 0
         }));
@@ -509,6 +516,9 @@ export function DocumentTemplateManager({
         documentType: selectedDocType,
         orientation: 'portrait',
         showPageBorder: true,
+        pageBorderWidth: 1.5,
+        pageBorderStyle: 'solid',
+        pageBorderColor: '#0B3B73',
         sections: SECTION_LIBRARY.map((s, idx) => ({
           id: s.id,
           label: s.label,
@@ -619,9 +629,10 @@ export function DocumentTemplateManager({
   );
 
   return (
-    <div className="flex h-full animate-in fade-in duration-700">
-      <aside className="w-[200px] border-r border-slate-100 flex flex-col bg-slate-50/50 shrink-0 no-print">
-        <div className="p-6 border-b flex items-center justify-between">
+    <div className="flex h-full w-full overflow-hidden animate-in fade-in duration-700">
+      {/* COLUMN 1: SECTIONS NAVIGATOR */}
+      <aside className="w-[200px] border-r border-slate-200 dark:border-border flex flex-col bg-slate-50/50 shrink-0 no-print">
+        <div className="p-6 border-b border-slate-200 dark:border-border flex items-center justify-between">
           <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.3em]">Sections</h3>
         </div>
         <ScrollArea className="flex-1 p-4">
@@ -655,11 +666,12 @@ export function DocumentTemplateManager({
         </ScrollArea>
       </aside>
 
-      <div className="flex-1 flex flex-col bg-slate-100/50 relative overflow-hidden">
-        <header className="h-14 border-b bg-white/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-40 no-print">
-           <div className="flex items-center gap-6">
+      {/* COLUMN 2: TOOLBAR & A4 CANVAS PREVIEW */}
+      <div className="flex-1 flex flex-col bg-slate-100/50 relative overflow-hidden min-w-0">
+        <header className="h-16 border-b border-slate-200 dark:border-border bg-white/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-40 no-print overflow-x-auto whitespace-nowrap">
+           <div className="flex items-center gap-4 md:gap-6 flex-wrap py-2">
               <Select value={selectedDocType} onValueChange={setSelectedDocType}>
-                <SelectTrigger className="w-48 h-9 text-[10px] font-black uppercase rounded-lg border-slate-200"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-40 md:w-48 h-9 text-[10px] font-black uppercase rounded-lg border-slate-200"><SelectValue /></SelectTrigger>
                 <SelectContent className="rounded-xl shadow-2xl">
                   {DOCUMENT_TYPES.map(t => <SelectItem key={t.toLowerCase().replace(' ', '_')} value={t.toLowerCase().replace(' ', '_')} className="text-[10px] font-bold uppercase py-2">{t}</SelectItem>)}
                 </SelectContent>
@@ -669,23 +681,6 @@ export function DocumentTemplateManager({
                 <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}><ZoomOut className="h-4 w-4" /></Button>
                 <span className="text-[9px] font-black w-10 text-center">{Math.round(zoom * 100)}%</span>
                 <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md" onClick={() => setZoom(Math.min(1.2, zoom + 0.1))}><ZoomIn className="h-4 w-4" /></Button>
-              </div>
-              <div className="h-6 w-[1px] bg-slate-200" />
-              <div className="flex bg-slate-100 p-1 rounded-xl">
-                <button 
-                  onClick={() => setActiveLayout(prev => prev ? { ...prev, showPageBorder: true } : null)}
-                  className={cn(
-                    "h-7 px-3 text-[8px] font-black uppercase rounded-lg transition-all",
-                    activeLayout?.showPageBorder !== false ? "bg-white text-primary shadow-sm" : "text-slate-400"
-                  )}
-                >WITH BORDER</button>
-                <button 
-                  onClick={() => setActiveLayout(prev => prev ? { ...prev, showPageBorder: false } : null)}
-                  className={cn(
-                    "h-7 px-3 text-[8px] font-black uppercase rounded-lg transition-all",
-                    activeLayout?.showPageBorder === false ? "bg-white text-[#E10600] shadow-sm" : "text-slate-400"
-                  )}
-                >WITHOUT BORDER</button>
               </div>
               <div className="h-6 w-[1px] bg-slate-200" />
               <Button 
@@ -706,10 +701,10 @@ export function DocumentTemplateManager({
                 <MousePointer2 className={cn("h-4 w-4", isPickAndPlaceActive && "animate-pulse")} /> PICK & PLACE
               </Button>
            </div>
-           <div className="flex items-center gap-4">
+           <div className="flex items-center gap-4 flex-wrap py-2">
               <Select value={selectedRecordId || ''} onValueChange={setSelectedRecordId}>
-                <SelectTrigger className="w-64 h-9 text-[10px] font-black uppercase rounded-lg bg-primary/5 border-primary/20 text-primary">
-                  <div className="flex items-center gap-2"><Zap className="h-3 w-3" /><SelectValue placeholder="Live Data Sync" /></div>
+                <SelectTrigger className="w-56 md:w-64 h-9 text-[10px] font-black uppercase rounded-lg bg-primary/5 border-primary/20 text-primary">
+                  <div className="flex items-center gap-2 max-w-full"><Zap className="h-3 w-3" /><SelectValue placeholder="Live Data Sync" /></div>
                 </SelectTrigger>
                 <SelectContent className="rounded-xl shadow-2xl">
                   {previewRecords?.map(r => <SelectItem key={r.id} value={r.id} className="text-[10px] font-bold uppercase py-2">#{r.number || r.id} - {r.customerName || r.customer}</SelectItem>)}
@@ -718,6 +713,7 @@ export function DocumentTemplateManager({
               <Button size="sm" className="h-9 px-6 bg-slate-900 text-white rounded-lg font-black text-[9px] uppercase tracking-widest shadow-lg" onClick={() => activeLayout && onSaveLayout(activeLayout)}>Save Draft</Button>
            </div>
         </header>
+
         <ScrollArea className="flex-1 p-12 print:p-0">
           <div 
             className="min-w-fit flex justify-center"
@@ -748,64 +744,146 @@ export function DocumentTemplateManager({
         </ScrollArea>
       </div>
 
-      <aside className="w-[300px] border-l border-slate-100 bg-white flex flex-col shrink-0 no-print">
-        <div className="p-6 border-b flex items-center justify-between">
+      {/* COLUMN 3: PROPERTIES PANEL */}
+      <aside className="w-72 border-l border-slate-200 dark:border-border bg-white flex flex-col shrink-0 no-print z-50 shadow-xl">
+        <div className="p-6 border-b border-slate-200 dark:border-border flex items-center justify-between">
           <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.3em]">Properties</h3>
-          {selectedElement && <Badge className="bg-primary text-white border-none text-[8px] font-bold">{selectedElement.id}</Badge>}
+          {selectedElement && <Badge className="bg-primary text-white border-none text-[8px] font-bold uppercase">{selectedElement.id}</Badge>}
         </div>
         <ScrollArea className="flex-1">
-          {selectedElement ? (
-            <div className="p-6 space-y-8">
-              <div className="space-y-4">
-                <Label className="text-[9px] font-black uppercase text-slate-400">Position Matrix (mm)</Label>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">X-POS</span><Input type="number" className="h-9 text-xs" value={selectedElement.x} onChange={e => handleUpdateSection({ x: Number(e.target.value) })} /></div>
-                  <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">Y-POS</span><Input type="number" className="h-9 text-xs" value={selectedElement.y} onChange={e => handleUpdateSection({ y: Number(e.target.value) })} /></div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">WIDTH</span><Input type="number" className="h-9 text-xs" value={selectedElement.width} onChange={e => handleUpdateSection({ width: Number(e.target.value) })} /></div>
-                  <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">HEIGHT</span><Input type="number" className="h-9 text-xs" value={selectedElement.height} onChange={e => handleUpdateSection({ height: Number(e.target.value) })} /></div>
-                </div>
-              </div>
-              <div className="space-y-4 pt-6 border-t">
-                <Label className="text-[9px] font-black uppercase text-slate-400">Typography Matrix</Label>
+          <div className="p-6 space-y-10">
+            {/* 1. PAGE BORDER HUB */}
+            <div className="space-y-6">
+               <div className="flex items-center gap-3 border-l-4 border-slate-900 pl-4">
+                  <Layout className="h-4 w-4 text-slate-900" />
+                  <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-900">Page Protocol</h4>
+               </div>
+               <div className="space-y-6 pt-2">
+                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                    <span className="text-[9px] font-black uppercase text-slate-500">Outer Border</span>
+                    <Switch 
+                      checked={activeLayout?.showPageBorder !== false} 
+                      onCheckedChange={(v) => setActiveLayout(prev => prev ? { ...prev, showPageBorder: v } : null)} 
+                      className="scale-90"
+                    />
+                  </div>
+                  
+                  {activeLayout?.showPageBorder !== false && (
+                    <div className="space-y-6 animate-in slide-in-from-top-2 duration-300">
+                       <div className="space-y-2">
+                          <Label className="text-[8px] font-black uppercase text-slate-400">Thickness (Size)</Label>
+                          <Select 
+                            value={(activeLayout?.pageBorderWidth || 1.5).toString()} 
+                            onValueChange={(v) => setActiveLayout(prev => prev ? { ...prev, pageBorderWidth: parseFloat(v) } : null)}
+                          >
+                             <SelectTrigger className="h-10 text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger>
+                             <SelectContent className="rounded-xl shadow-xl">
+                                <SelectItem value="1" className="text-[10px] font-bold uppercase">1px (Thin)</SelectItem>
+                                <SelectItem value="1.5" className="text-[10px] font-bold uppercase">1.5px (Standard)</SelectItem>
+                                <SelectItem value="2" className="text-[10px] font-bold uppercase">2px (Medium)</SelectItem>
+                                <SelectItem value="3" className="text-[10px] font-bold uppercase">3px (Thick)</SelectItem>
+                             </SelectContent>
+                          </Select>
+                       </div>
+
+                       <div className="space-y-2">
+                          <Label className="text-[8px] font-black uppercase text-slate-400">Design Style</Label>
+                          <Select 
+                            value={activeLayout?.pageBorderStyle || 'solid'} 
+                            onValueChange={(v: any) => setActiveLayout(prev => prev ? { ...prev, pageBorderStyle: v } : null)}
+                          >
+                             <SelectTrigger className="h-10 text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger>
+                             <SelectContent className="rounded-xl shadow-xl">
+                                {BORDER_STYLES.map(s => <SelectItem key={s.value} value={s.value} className="text-[10px] font-bold uppercase">{s.label}</SelectItem>)}
+                             </SelectContent>
+                          </Select>
+                       </div>
+
+                       <div className="space-y-2">
+                          <Label className="text-[8px] font-black uppercase text-slate-400">Border Color Node</Label>
+                          <Select 
+                            value={activeLayout?.pageBorderColor || '#0B3B73'} 
+                            onValueChange={(v) => setActiveLayout(prev => prev ? { ...prev, pageBorderColor: v } : null)}
+                          >
+                             <SelectTrigger className="h-10 text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger>
+                             <SelectContent className="rounded-xl shadow-xl">
+                                {BORDER_COLORS.map(c => (
+                                  <SelectItem key={c.value} value={c.value} className="text-[10px] font-bold uppercase">
+                                     <div className="flex items-center gap-3">
+                                        <div className="h-3 w-3 rounded-full border border-slate-100" style={{ backgroundColor: c.value }} />
+                                        {c.label}
+                                     </div>
+                                  </SelectItem>
+                                ))}
+                             </SelectContent>
+                          </Select>
+                       </div>
+                    </div>
+                  )}
+               </div>
+            </div>
+
+            {selectedElement ? (
+              <div className="space-y-10 animate-in fade-in duration-300">
                 <div className="space-y-4">
-                   <div className="space-y-1.5">
-                      <span className="text-[8px] font-bold text-slate-400">FONT FAMILY</span>
-                      <Select value={selectedElement.fontFamily || 'Inter'} onValueChange={v => handleUpdateSection({ fontFamily: v })}>
-                        <SelectTrigger className="h-9 text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger>
-                        <SelectContent className="rounded-xl shadow-2xl">
-                          {FONT_FAMILIES.map(f => <SelectItem key={f.value} value={f.value} className="text-[10px] font-bold uppercase" style={{ fontFamily: f.value }}>{f.name}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                   </div>
-                   <div className="flex items-center justify-between gap-4">
-                      <div className="space-y-1.5 flex-1">
-                        <span className="text-[8px] font-bold text-slate-400">FONT SIZE (PT)</span>
-                        <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-lg">
-                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleUpdateSection({ fontSize: Math.max(6, (selectedElement.fontSize || 10) - 1) })}><Minus className="h-3 w-3" /></Button>
-                           <Input type="number" className="h-7 border-none bg-transparent text-center font-black text-xs" value={selectedElement.fontSize} onChange={e => handleUpdateSection({ fontSize: Number(e.target.value) })} />
-                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleUpdateSection({ fontSize: Math.min(36, (selectedElement.fontSize || 10) + 1) })}><Plus className="h-3 w-3" /></Button>
+                  <div className="flex items-center gap-3 border-l-4 border-primary pl-4">
+                     <Settings2 className="h-4 w-4 text-primary" />
+                     <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-900">Transform</h4>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">X-POS</span><Input type="number" className="h-9 text-xs" value={selectedElement.x} onChange={e => handleUpdateSection({ x: Number(e.target.value) })} /></div>
+                    <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">Y-POS</span><Input type="number" className="h-9 text-xs" value={selectedElement.y} onChange={e => handleUpdateSection({ y: Number(e.target.value) })} /></div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">WIDTH</span><Input type="number" className="h-9 text-xs" value={selectedElement.width} onChange={e => handleUpdateSection({ width: Number(e.target.value) })} /></div>
+                    <div className="space-y-1.5"><span className="text-[8px] font-bold text-slate-400">HEIGHT</span><Input type="number" className="h-9 text-xs" value={selectedElement.height} onChange={e => handleUpdateSection({ height: Number(e.target.value) })} /></div>
+                  </div>
+                </div>
+
+                <div className="space-y-4 pt-6 border-t border-slate-100">
+                  <div className="flex items-center gap-3 border-l-4 border-emerald-600 pl-4">
+                     <Type className="h-4 w-4 text-emerald-600" />
+                     <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-900">Typography</h4>
+                  </div>
+                  <div className="space-y-4">
+                     <div className="space-y-1.5">
+                        <span className="text-[8px] font-bold text-slate-400">FONT FAMILY</span>
+                        <Select value={selectedElement.fontFamily || 'Inter'} onValueChange={v => handleUpdateSection({ fontFamily: v })}>
+                          <SelectTrigger className="h-9 text-[10px] font-bold uppercase"><SelectValue /></SelectTrigger>
+                          <SelectContent className="rounded-xl shadow-2xl">
+                            {FONT_FAMILIES.map(f => <SelectItem key={f.value} value={f.value} className="text-[10px] font-bold uppercase" style={{ fontFamily: f.value }}>{f.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                     </div>
+                     <div className="flex items-center justify-between gap-4">
+                        <div className="space-y-1.5 flex-1">
+                          <span className="text-[8px] font-bold text-slate-400">FONT SIZE (PT)</span>
+                          <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-lg">
+                             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleUpdateSection({ fontSize: Math.max(6, (selectedElement.fontSize || 10) - 1) })}><Minus className="h-3 w-3" /></Button>
+                             <Input type="number" className="h-7 border-none bg-transparent text-center font-black text-xs" value={selectedElement.fontSize} onChange={e => handleUpdateSection({ fontSize: Number(e.target.value) })} />
+                             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleUpdateSection({ fontSize: Math.min(36, (selectedElement.fontSize || 10) + 1) })}><Plus className="h-3 w-3" /></Button>
+                          </div>
                         </div>
-                      </div>
-                   </div>
-                   <div className="grid grid-cols-2 gap-2">
-                      <Button variant="outline" size="sm" className={cn("h-9 rounded-lg font-black text-[8px]", selectedElement.fontWeight === 'bold' ? "bg-slate-900 text-white" : "text-slate-400")} onClick={() => handleUpdateSection({ fontWeight: selectedElement.fontWeight === 'bold' ? 'normal' : 'bold' })}>BOLD</Button>
-                      <Button variant="outline" size="sm" className={cn("h-9 rounded-lg font-black text-[8px]", selectedElement.fontStyle === 'italic' ? "bg-slate-900 text-white" : "text-slate-400")} onClick={() => handleUpdateSection({ fontStyle: selectedElement.fontStyle === 'italic' ? 'normal' : 'italic' })}>ITALIC</Button>
-                   </div>
+                     </div>
+                     <div className="grid grid-cols-2 gap-2">
+                        <Button variant="outline" size="sm" className={cn("h-9 rounded-lg font-black text-[8px]", selectedElement.fontWeight === 'bold' ? "bg-slate-900 text-white" : "text-slate-400")} onClick={() => handleUpdateSection({ fontWeight: selectedElement.fontWeight === 'bold' ? 'normal' : 'bold' })}>BOLD</Button>
+                        <Button variant="outline" size="sm" className={cn("h-9 rounded-lg font-black text-[8px]", selectedElement.fontStyle === 'italic' ? "bg-slate-900 text-white" : "text-slate-400")} onClick={() => handleUpdateSection({ fontStyle: selectedElement.fontStyle === 'italic' ? 'normal' : 'italic' })}>ITALIC</Button>
+                     </div>
+                  </div>
+                </div>
+                
+                <div className="space-y-4 pt-6 border-t border-slate-100">
+                   <Label className="text-[9px] font-black uppercase text-slate-400">Background Transparency</Label>
+                   <Slider value={[Math.round((selectedElement.opacity || 0) * 100)]} onValueChange={([v]) => handleUpdateSection({ opacity: v / 100 })} max={100} step={1} />
                 </div>
               </div>
-              <div className="space-y-4 pt-6 border-t">
-                 <Label className="text-[9px] font-black uppercase text-slate-400">Background Transparency</Label>
-                 <Slider value={[Math.round((selectedElement.opacity || 0) * 100)]} onValueChange={([v]) => handleUpdateSection({ opacity: v / 100 })} max={100} step={1} />
+            ) : (
+              <div className="flex flex-col items-center justify-center py-20 text-center opacity-30 gap-4">
+                 <ShieldAlert className="h-10 w-10 text-slate-300" />
+                 <p className="text-[9px] font-bold uppercase tracking-widest leading-relaxed">Select a section node on the canvas <br />to modify technical properties.</p>
               </div>
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-30">
-               <ShieldAlert className="h-10 w-10 mb-4" />
-               <p className="text-[10px] font-bold uppercase tracking-widest">Select a section matrix node.</p>
-            </div>
-          )}
+            )}
+          </div>
         </ScrollArea>
       </aside>
     </div>
