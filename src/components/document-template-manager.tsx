@@ -69,6 +69,7 @@ import {
   SelectValue 
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
 import { collection, query, where, orderBy, limit, doc } from 'firebase/firestore';
 import html2canvas from 'html2canvas';
@@ -258,7 +259,7 @@ const DynamicA4Renderer = ({
               <span>- ₹ {record.discountTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
             </div>
           )}
-          <div className="flex justify-between gap-10 text-[10px] font-bold text-slate-500">
+          <div className="flex justify-between gap-10 text-[10px] font-bold text-slate-50">
             <span>GST MATRIX TOTAL</span>
             <span className="text-slate-700">₹ {record.taxTotal?.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
           </div>
