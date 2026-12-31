@@ -72,7 +72,8 @@ import {
   MessageCircleMore,
   AlertTriangle,
   Archive,
-  CircleDot
+  CircleDot,
+  Eye
 } from 'lucide-react';
 import { 
   Customer, 
@@ -463,7 +464,7 @@ const RevisionHistoryDialog = ({
             <DialogTitle className="text-xl font-display font-black uppercase tracking-tight">Revision History</DialogTitle>
             <DialogDescription className="text-white/40 font-bold uppercase text-[8px] tracking-widest mt-1">{historyBaseNumber}</DialogDescription>
           </div>
-          <button type="button" onClick={() => { setIsHistoryOpen(false); erpRecoveryProtocol(); }} className="ml-auto text-white/20 hover:text-white hover:bg-white/10 rounded-full h-8 w-8 flex items-center justify-center transition-all">
+          <button type="button" onClick={() => { setIsHistoryOpen(false); erpRecoveryProtocol(); }} className="ml-auto text-white/40 hover:text-white hover:bg-white/10 rounded-full h-8 w-8 flex items-center justify-center transition-all">
             <X className="h-4 w-4" />
           </button>
         </DialogHeader>
@@ -1132,7 +1133,7 @@ const FullPageEditor = ({
                     <div className="space-y-3">
                        <Label className="text-[10px] font-bold uppercase text-slate-400">{isAccountPayable ? 'Payment Amount' : 'Received Amount'}</Label>
                        <div className="relative">
-                          <Input disabled={readOnly || formData.paymentType === 'FULL PAYMENT'} type="number" placeholder="0.00" className="h-12 bg-slate-50 border-none rounded-xl text-lg font-display font-bold text-emerald-600 pl-10 shadow-inner" value={formData.amount ?? 0} onChange={(e) => setFormData(prev => ({ ...prev, amount: parseFloat(e.target.value) || 0 }))} />
+                          <Input disabled={readOnly || formData.paymentType === 'FULL PAYMENT'} type="number" placeholder="0.00" className="h-12 bg-slate-50 border-none rounded-xl text-lg font-display font-bold text-emerald-700 shadow-inner pl-10" value={formData.amount ?? 0} onChange={(e) => setFormData(prev => ({ ...prev, amount: parseFloat(e.target.value) || 0 }))} />
                           <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
                        </div>
                     </div>
@@ -1290,29 +1291,8 @@ const FullPageEditor = ({
   );
 };
 
-export function BillingManagement({ 
-  currentUser, customers, vendors, records, orders, users, inventory, products, permissions, 
-  onSaveRecord, onDeleteRecord, uiSettings, initialTab = 'invoice',
-  jobWorks = [], onNavigateToJobWork, onNavigateToWorkOrder, enableReports = false
-}: {
-  currentUser: string | null;
-  customers: Customer[];
-  vendors: Vendor[];
-  records: BillingRecord[];
-  orders: Order[];
-  users: SystemUser[];
-  inventory: InventoryItem[];
-  products: ProductMaster[];
-  permissions: Record<string, PermissionLevel>;
-  onSaveRecord: (record: BillingRecord) => void;
-  onDeleteRecord: (id: string) => void;
-  uiSettings: UISettings;
-  initialTab?: string;
-  jobWorks?: JobWork[];
-  onNavigateToJobWork?: (id: string) => void;
-  onNavigateToWorkOrder?: (data: any) => void;
-  enableReports?: boolean;
-}) {
+export function BillingManagement(param) {
+  let { currentUser, customers, vendors, records, orders, users, inventory, products, permissions, onSaveRecord, onDeleteRecord, uiSettings, initialTab = 'invoice', jobWorks = [], onNavigateToJobWork, onNavigateToWorkOrder, enableReports = false } = param;
   const db = useFirestore();
   const { isOnline } = useFirebase();
   const { toast } = useToast();
@@ -1372,7 +1352,7 @@ export function BillingManagement({
     if (!formData.sourceDocId) return 0;
     return (records || [])
       .filter(r => r.type === formData.type && r.sourceDocId === formData.sourceDocId && r.id !== formData.id && (r.status === 'Paid' || r.status === 'Authorized' || r.status === 'Completed'))
-      .reduce((acc, r) => acc + (r.amount || 0), 0);
+      .reduce((acc, r) => acc + (acc + (r.amount || 0)), 0);
   }, [formData.sourceDocId, formData.type, formData.id, records]);
 
   const remainingBalance = useMemo(() => {
@@ -1873,3 +1853,5 @@ export function BillingManagement({
     </div>
   );
 }
+
+    
