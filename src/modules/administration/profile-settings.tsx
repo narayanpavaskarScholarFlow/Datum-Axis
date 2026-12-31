@@ -101,7 +101,7 @@ import { useToast } from '@/hooks/use-toast';
 import { SystemUser, PermissionLevel, UISettings, ViewType, NumberSeries, BillingTemplate, ActionPermissions, ACCESS_NODES, BillingRecord, AuditLog, DropdownOption, STAGE2_TABS } from '@/lib/types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
-import { cn, erpRecoveryProtocol } from '@/lib/utils';
+import { cn, getFinancialYear, erpRecoveryProtocol } from '@/lib/utils';
 import { UserManagement } from '@/modules/administration/user-management';
 import placeholderImages from '@/app/lib/placeholder-images.json';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -1374,7 +1374,7 @@ export function ProfileSettings({
                    <div className="space-y-2">
                       <Label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Template Name *</Label>
                       <Input 
-                        placeholder="e.g. Standard Mould Sales" 
+                        placeholder="e.g. Standard MOULD Sales" 
                         className="h-12 bg-slate-50 border-none rounded-xl font-bold uppercase text-xs"
                         value={editingTemplate?.name || ''}
                         onChange={(e) => {
@@ -1404,7 +1404,7 @@ export function ProfileSettings({
                       <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl text-[10px] font-black uppercase shadow-inner">
                          <SelectValue placeholder="Identify Document Type..." />
                       </SelectTrigger>
-                      <SelectContent className="rounded-xl shadow-2xl">
+                      <SelectContent className="rounded-xl shadow-2xl border-slate-100">
                          {DOCUMENT_GROUPS.map(g => (
                            <SelectItem key={g.id} value={g.id} className="text-[10px] font-bold uppercase py-3">{g.label}</SelectItem>
                          ))}
@@ -1495,6 +1495,31 @@ export function ProfileSettings({
            )}
         </DialogContent>
       </Dialog>
+
+      {/* OPTION FORM DIALOG */}
+      <Dialog open={isOptionFormOpen} onOpenChange={(open) => { setIsOptionFormOpen(open); if (!open) erpRecoveryProtocol(); }}>
+        <DialogContent className="max-w-md bg-white border-none shadow-2xl rounded-[2rem] p-10">
+           <DialogHeader className="mb-8">
+              <div className="p-4 bg-primary/10 rounded-2xl w-fit mb-4"><ListFilter className="h-8 w-8 text-primary" /></div>
+              <DialogTitle className="text-3xl font-display font-black text-[#001F3D] uppercase tracking-tight">Dropdown Option</DialogTitle>
+           </DialogHeader>
+           {editingOption && (
+             <div className="space-y-8">
+                <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-400">Display Label</Label><Input placeholder="e.g. HIGH PRECISION" className="h-12 bg-slate-50 border-none rounded-xl font-black uppercase shadow-inner" value={editingOption.label} onChange={(e) => setEditingOption({...editingOption, label: e.target.value})} /></div>
+                <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-400">Value Code (Database)</Label><Input placeholder="e.g. HP_01" className="h-12 bg-slate-50 border-none rounded-xl font-code font-black uppercase shadow-inner" value={editingOption.value} onChange={(e) => setEditingOption({...editingOption, value: e.target.value})} /></div>
+                <div className="grid grid-cols-2 gap-6">
+                   <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-400">Order</Label><Input type="number" className="h-12 bg-slate-50 border-none rounded-xl font-bold shadow-inner" value={editingOption.displayOrder} onChange={(e) => setEditingOption({...editingOption, displayOrder: Number(e.target.value)})} /></div>
+                   <div className="space-y-3"><Label className="text-[10px] font-bold uppercase text-slate-400">Status</Label><Select value={editingOption.status} onValueChange={(v) => setEditingOption({...editingOption, status: v as any})}><SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl text-xs font-bold uppercase"><SelectValue /></SelectTrigger><SelectContent className="rounded-xl"><SelectItem value="Active" className="text-xs font-bold uppercase">Active</SelectItem><SelectItem value="Inactive" className="text-xs font-bold uppercase">Inactive</SelectItem></SelectContent></Select></div>
+                </div>
+                <div className="flex gap-4 pt-6">
+                   <Button variant="ghost" className="flex-1 h-14 rounded-2xl uppercase font-bold text-[10px]" onClick={() => setIsOptionFormOpen(false)}>Abort</Button>
+                   <Button className="flex-1 bg-[#001F3D] text-white rounded-2xl h-14 font-bold uppercase text-[10px] shadow-xl" onClick={handleSaveOption}>Commit Node</Button>
+                </div>
+             </div>
+           )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
