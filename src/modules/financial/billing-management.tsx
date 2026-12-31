@@ -76,7 +76,24 @@ import {
   Archive,
   CircleDot
 } from 'lucide-react';
-import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel, UISettings, BillingLineItem, InventoryItem, ViewType, NumberSeries, ProductMaster, PrintLayout, LayoutElement, BillingTemplate, AdditionalCharge } from '@/lib/types';
+import { 
+  Customer, 
+  Vendor, 
+  BillingRecord, 
+  Order, 
+  SystemUser, 
+  PermissionLevel, 
+  UISettings, 
+  BillingLineItem, 
+  InventoryItem, 
+  ViewType, 
+  NumberSeries, 
+  ProductMaster, 
+  PrintLayout, 
+  LayoutElement, 
+  BillingTemplate, 
+  AdditionalCharge 
+} from '@/lib/types';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -348,64 +365,66 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
 
   return (
     <div className={cn("relative bg-white mx-auto flex flex-col", layout.orientation === 'landscape' ? "w-[297mm]" : "w-[210mm]")} style={{ minHeight: layout.orientation === 'landscape' ? '210mm' : '297mm' }}>
-       {staticSections.map(section => (
-         <div 
-           key={section.id} 
-           className="absolute overflow-hidden"
-           style={{ 
-             left: `${section.x}mm`, top: `${section.y}mm`, width: `${section.width}mm`, height: `${section.height || 10}mm`,
-             textAlign: section.textAlign, fontSize: `${section.fontSize}pt`, fontWeight: section.fontWeight,
-             opacity: section.id === 'watermark' ? (section.opacity || 0.05) : 1, zIndex: section.id === 'watermark' ? 0 : 50
-           }}
-         >
-            {getSectionContent(section.id)}
-         </div>
-       ))}
-       <div className="relative w-full shrink-0" style={{ height: `${pivotY}mm` }}>
-          {topSections.map(section => (
-            <div 
-              key={section.id} 
-              className="absolute overflow-hidden"
-              style={{ 
-                left: `${section.x}mm`, top: `${section.y}mm`, width: `${section.width}mm`, height: `${section.height || 10}mm`,
-                textAlign: section.textAlign, fontSize: `${section.fontSize}pt`, fontWeight: section.fontWeight
-              }}
-            >
+       <div className="quotation-print-sheet" style={{ border: '1px solid #0B3B73 !important', padding: '8mm !important', minHeight: 'calc(297mm - 20mm) !important', boxSizing: 'border-box !important' }}>
+         {staticSections.map(section => (
+           <div 
+             key={section.id} 
+             className="absolute overflow-hidden"
+             style={{ 
+               left: `${section.x}mm`, top: `${section.y}mm`, width: `${section.width}mm`, height: `${section.height || 10}mm`,
+               textAlign: section.textAlign, fontSize: `${section.fontSize}pt`, fontWeight: section.fontWeight,
+               opacity: section.id === 'watermark' ? (section.opacity || 0.05) : 1, zIndex: section.id === 'watermark' ? 0 : 50
+             }}
+           >
               {getSectionContent(section.id)}
-            </div>
-          ))}
-       </div>
-       {matrixSection && (
-         <div 
-           className="relative shrink-0" 
-           style={{ 
-             marginLeft: `${matrixSection.x}mm`, 
-             width: `${matrixSection.width}mm`,
-             minHeight: `${matrixSection.height}mm`,
-             marginBottom: '10mm'
-           }}
-         >
-            {getSectionContent('productMatrix')}
+           </div>
+         ))}
+         <div className="relative w-full shrink-0" style={{ height: `${pivotY}mm` }}>
+            {topSections.map(section => (
+              <div 
+                key={section.id} 
+                className="absolute overflow-hidden"
+                style={{ 
+                  left: `${section.x}mm`, top: `${section.y}mm`, width: `${section.width}mm`, height: `${section.height || 10}mm`,
+                  textAlign: section.textAlign, fontSize: `${section.fontSize}pt`, fontWeight: section.fontWeight
+                }}
+              >
+                {getSectionContent(section.id)}
+              </div>
+            ))}
          </div>
-       )}
-       <div className="relative w-full flex-1">
-          {bottomSections.map(section => (
-            <div 
-              key={section.id} 
-              className="absolute overflow-hidden"
-              style={{ 
-                left: `${section.x}mm`, 
-                top: `${section.y - matrixBottom}mm`, 
-                width: `${section.width}mm`, 
-                height: `${section.height || 10}mm`,
-                textAlign: section.textAlign, 
-                fontSize: `${section.fontSize}pt`, 
-                fontWeight: section.fontWeight 
-              }}
-            >
-              {getSectionContent(section.id)}
-            </div>
-          ))}
+         {matrixSection && (
+           <div 
+             className="relative shrink-0" 
+             style={{ 
+               marginLeft: `${matrixSection.x}mm`, 
+               width: `${matrixSection.width}mm`,
+               minHeight: `${matrixSection.height}mm`,
+               marginBottom: '10mm'
+             }}
+           >
+              {getSectionContent('productMatrix')}
+           </div>
+         )}
+         <div className="relative w-full flex-1">
+            {bottomSections.map(section => (
+              <div 
+                key={section.id} 
+                className="absolute overflow-hidden"
+                style={{ 
+                  left: `${section.x}mm`, 
+                  top: `${section.y - matrixBottom}mm`, 
+                  width: `${section.width}mm`, 
+                  height: `${section.height || 10}mm`,
+                  textAlign: section.textAlign, 
+                  fontSize: `${section.fontSize}pt`, 
+                  fontWeight: section.fontWeight 
+                }}
+              >
+                {getSectionContent(section.id)}
+              </div>
+            ))}
+         </div>
        </div>
     </div>
   );
@@ -432,7 +451,7 @@ const RevisionHistoryDialog = ({
             <DialogTitle className="text-xl font-display font-black uppercase tracking-tight">Revision History</DialogTitle>
             <DialogDescription className="text-white/40 font-bold uppercase text-[8px] tracking-widest mt-1">{historyBaseNumber}</DialogDescription>
           </div>
-          <button type="button" onClick={() => setIsHistoryOpen(false)} className="ml-auto text-white/20 hover:text-white hover:bg-white/10 rounded-full h-8 w-8 flex items-center justify-center transition-all">
+          <button type="button" onClick={() => { setIsHistoryOpen(false); erpRecoveryProtocol(); }} className="ml-auto text-white/20 hover:text-white hover:bg-white/10 rounded-full h-8 w-8 flex items-center justify-center transition-all">
             <X className="h-4 w-4" />
           </button>
         </DialogHeader>
@@ -1247,108 +1266,6 @@ const FullPageEditor = ({
           </div>
         </div>
       </div>
-      
-      {/* HIDDEN PRINT MATRIX NODE */}
-      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
-        <div className="quotation-print-sheet">
-          {activeDesignerTemplate ? (
-            <DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />
-          ) : (
-            <div className="flex flex-col h-full space-y-6">
-              <header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5">
-                <div className="flex gap-6 items-start">
-                  {(uiSettings.brandLogo || formData.companyLogo) && <img src={uiSettings.brandLogo || formData.companyLogo} className="w-24 h-24 object-contain" alt="Logo" />}
-                  <div className="space-y-1">
-                    <h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{uiSettings.erpCompanyName || formData.companyName || 'DATUM AXIS'}</h1>
-                    {uiSettings.erpTagline && <p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{uiSettings.erpTagline}</p>}
-                    <p className="text-[8px] text-slate-500 uppercase mt-2 whitespace-pre-line break-words max-w-[400px] leading-relaxed">{uiSettings.erpAddress}</p>
-                    <div className="flex flex-wrap gap-x-3 text-[8px] font-bold text-slate-900 uppercase mt-1">
-                      {uiSettings.erpGstNumber && <span>GSTIN: {uiSettings.erpGstNumber}</span>}
-                      {uiSettings.erpPanNumber && <span>PAN: {uiSettings.erpPanNumber}</span>}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right space-y-2">
-                  <h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2>
-                  <p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p>
-                  <div className="text-[9px] font-bold text-slate-400 uppercase">
-                    <p>DATE: {formData.date}</p>
-                    {formData.dueDate && <p>DUE DATE: {formData.dueDate}</p>}
-                  </div>
-                </div>
-              </header>
-
-              <div className="flex-1 overflow-hidden border border-slate-200">
-                <table className="w-full border-collapse">
-                  <thead className="bg-slate-50">
-                    <tr className="text-[8px] font-black uppercase tracking-wider border-b border-slate-200">
-                      <th className="p-2 text-center w-[10mm] border-r">SR.</th>
-                      <th className="p-2 text-left border-r">DESCRIPTION</th>
-                      <th className="p-2 text-center w-[18mm] border-r">HSN</th>
-                      <th className="p-2 text-center w-[12mm] border-r">QTY</th>
-                      {formData.type !== 'delivery_challan' && (
-                        <>
-                          <th className="p-2 text-right w-[24mm] pr-2 border-r">RATE</th>
-                          {formData.taxMode !== 'WITHOUT_GST' && <th className="p-2 text-center w-[12mm] border-r">GST</th>}
-                          <th className="p-2 text-right w-[24mm] pr-4">TOTAL</th>
-                        </>
-                      )}
-                      {formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(formData.items || []).map((item, idx) => (
-                      <tr key={item.id} className="border-b border-slate-100 align-top">
-                        <td className="p-2 text-center text-[9px] text-slate-400 border-r">{idx + 1}</td>
-                        <td className="p-2 font-bold text-[10px] uppercase text-[#001F3D] border-r">{item.description}</td>
-                        <td className="p-2 text-center text-[9px] font-code border-r">{item.hsn}</td>
-                        <td className="p-2 text-center text-[#001F3D] border-r">{item.qty}</td>
-                        {formData.type !== 'delivery_challan' && (
-                          <>
-                            <td className="p-2 text-right pr-2 text-[#001F3D] font-bold border-r">₹ {item.price?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                            {formData.taxMode !== 'WITHOUT_GST' && <td className="p-2 text-center text-[9px] border-r">{item.gstRate}%</td>}
-                            <td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                          </>
-                        )}
-                        {formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <footer className="pt-10 border-t border-slate-200">
-                <div className="grid grid-cols-2 gap-10">
-                  <div className="space-y-4">
-                    {formData.type !== 'delivery_challan' && uiSettings.erpBankName && (
-                      <div className="space-y-1">
-                        <h4 className="text-[9px] font-black uppercase text-slate-900 border-b border-slate-100 pb-0.5 mb-1">Bank Details</h4>
-                        <div className="text-[8px] font-bold text-slate-600 uppercase">
-                          <p>{uiSettings.erpBankName}</p>
-                          <p>A/C: {uiSettings.erpBankAccountNumber}</p>
-                          <p>IFSC: {uiSettings.erpBankIFSC}</p>
-                          <p>BRANCH: {uiSettings.erpBankBranch}</p>
-                        </div>
-                      </div>
-                    )}
-                    <div className="space-y-1">
-                      <h4 className="text-[9px] font-black uppercase text-slate-900 border-b border-slate-100 pb-0.5 mb-1">Terms & Conditions</h4>
-                      <p className="text-[8px] text-slate-500 whitespace-pre-line leading-relaxed">{formData.terms || 'Standard terms apply.'}</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-center justify-end text-center space-y-4">
-                    {formData.type !== 'delivery_challan' && uiSettings.signatorySignature && <img src={uiSettings.signatorySignature} className="max-h-16 object-contain" alt="Signature" />}
-                    <div className="border-t-2 border-slate-900 pt-1 w-48">
-                      <p className="text-[10px] font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'AUTHORIZED SIGNATURE' : (uiSettings.signatoryName || 'Authorized Signatory')}</p>
-                      <p className="text-[8px] font-bold text-slate-400 uppercase">{formData.type === 'delivery_challan' ? '& STAMP' : uiSettings.signatoryDesignation}</p>
-                    </div>
-                  </div>
-                </div>
-              </footer>
-            </div>
-          )}
-        </div>
-      </div>
     </div>
   );
 };
@@ -1396,6 +1313,7 @@ export function BillingManagement({
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [isVerifyingPassword, setIsVerifyingPassword] = useState(false);
   const [formData, setFormData] = useState<Partial<BillingRecord>>({});
+  const [printData, setPrintData] = useState<Partial<BillingRecord> | null>(null);
   const [duplicateWODialog, setDuplicateWODialog] = useState<{ record: BillingRecord, existingId: string } | null>(null);
 
   const purchaseOrders = useMemo(() => (records || []).filter(r => r.type === 'purchase_order'), [records]);
@@ -1575,27 +1493,67 @@ export function BillingManagement({
   };
 
   const handleExportPDF = async (record?: BillingRecord) => {
-    const data = record || formData; const element = document.getElementById('quotation-print-matrix');
-    if (!element || !data.number) return;
-    setIsGeneratingPDF(true); element.classList.remove('hidden');
-    const originalFormData = formData; if (record) setFormData(record);
     try {
+      const data = record || (formData as BillingRecord);
+      if (!data?.number) throw new Error("Document identity not initialized.");
+      
+      setIsGeneratingPDF(true);
+      setPrintData(data); // Sync local print state to hidden renderer
+      
+      // Node Synchronization: Wait for assets and fonts to flush to DOM
       await new Promise(resolve => setTimeout(resolve, 800));
-      const canvas = await html2canvas(element, { scale: 2 });
+      
+      const element = document.getElementById('quotation-print-matrix');
+      if (!element) throw new Error("Print Matrix node missing from DOM.");
+      
+      element.classList.remove('hidden');
+      const canvas = await html2canvas(element, { 
+        scale: 2, 
+        useCORS: true, 
+        logging: false,
+        backgroundColor: '#ffffff'
+      });
+      element.classList.add('hidden');
+      
       const pdf = new jsPDF('p', 'mm', 'a4');
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      
       pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, pdfWidth, pdfHeight);
       pdf.save(`${data.number}.pdf`);
-    } finally { element.classList.add('hidden'); setIsGeneratingPDF(false); if (record) setFormData(originalFormData); erpRecoveryProtocol(); }
+      
+      toast({ title: "PDF Dispatch Complete" });
+    } catch (err: any) {
+      console.error('[PDF_PROTOCOL_ERROR]', err);
+      alert('Institutional PDF Error: ' + (err?.message || 'Check network node connectivity.'));
+    } finally {
+      setIsGeneratingPDF(false);
+      setPrintData(null);
+      erpRecoveryProtocol();
+    }
   };
 
   const handlePrint = async (record?: BillingRecord) => {
-    const data = record || formData; const element = document.getElementById('quotation-print-matrix');
-    if (!element) return; element.classList.remove('hidden');
-    const originalFormData = formData; if (record) setFormData(record);
-    try { await new Promise(resolve => setTimeout(resolve, 800)); window.print(); }
-    finally { element.classList.add('hidden'); if (record) setFormData(originalFormData); erpRecoveryProtocol(); }
+    try {
+      const data = record || (formData as BillingRecord);
+      if (!data?.number) throw new Error("Document identity not initialized.");
+      
+      setPrintData(data);
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      const element = document.getElementById('quotation-print-matrix');
+      if (!element) throw new Error("Print Matrix node missing.");
+      
+      element.classList.remove('hidden');
+      window.print();
+      element.classList.add('hidden');
+    } catch (err: any) {
+      console.error('[PRINT_PROTOCOL_ERROR]', err);
+      alert('Institutional Print Error: ' + (err?.message || 'Operation interrupted.'));
+    } finally {
+      setPrintData(null);
+      erpRecoveryProtocol();
+    }
   };
 
   const handleVerifyPassword = () => {
@@ -1757,7 +1715,7 @@ export function BillingManagement({
                         <TableCell className="text-right font-display font-bold">₹ {r.amount?.toLocaleString('en-IN')}</TableCell>
                         <TableCell className="text-center"><Badge variant="outline" className="text-[8px] font-bold uppercase">{r.status}</Badge></TableCell>
                         <TableCell className="text-right px-8">
-                          <DropdownMenu onOpenChange={(o) => !o && erpRecoveryProtocol()}>
+                          <DropdownMenu modal={false} onOpenChange={(o) => !o && erpRecoveryProtocol()}>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56 rounded-none p-1 shadow-2xl border-slate-100">
                               <DropdownMenuItem onSelect={() => handleOpenForm(r.type, r, true)} className="text-[10px] font-bold uppercase py-3 rounded-none gap-3 cursor-pointer"><Eye className="h-4 w-4" /> VIEW</DropdownMenuItem>
@@ -1846,6 +1804,14 @@ export function BillingManagement({
           </Tabs>
         </div>
       )}
+
+      {/* HIDDEN PERSISTENT PRINT MATRIX NODE */}
+      <div id="quotation-print-matrix" className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
+        {(printData || formData) && (
+          <DynamicA4Renderer record={printData || formData} layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [] } as any} uiSettings={uiSettings} />
+        )}
+      </div>
+
       <RevisionHistoryDialog historyBaseNumber={historyBaseNumber} isHistoryOpen={isHistoryOpen} setIsHistoryOpen={setIsHistoryOpen} records={records} />
       <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>{deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}<DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle></DialogHeader><div className="p-10 space-y-8">{deleteStep === 1 && (<div className="space-y-6"><Label className="text-[10px] font-black uppercase text-slate-50">PASSWORD</Label><div className="relative"><Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" value={passwordAttempt} onChange={e => setPasswordAttempt(e.target.value)} /><button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div><Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>{isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}</Button></div>)}{deleteStep === 3 && (<div className="text-center space-y-6"><p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button></div></div>)}</div></DialogContent></Dialog>
       <Dialog open={!!duplicateWODialog} onOpenChange={(open) => !open && setDuplicateWODialog(null)}>
@@ -1884,4 +1850,3 @@ export function BillingManagement({
     </div>
   );
 }
-
