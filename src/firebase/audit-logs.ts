@@ -1,4 +1,3 @@
-
 'use client';
 /**
  * @fileOverview Institutional Audit Logging Node
@@ -24,23 +23,30 @@ export interface UserActivityLog {
 /**
  * Reusable helper to record system interactions.
  * Wrapped in try/catch to ensure audit failures never interrupt the primary UI thread.
+ * Always uses addDoc for unique ID generation.
  */
 export async function logUserActivity(db: Firestore, log: UserActivityLog) {
   try {
     if (!db) return;
     
-    const finalLog = {
-      ...log,
+    // Safety Node: Strip any existing ID to prevent "Document already exists" collisions
+    const { id: _, ...cleanLog } = (log as any);
+
+    const payload = {
+      ...cleanLog,
       timestamp: serverTimestamp()
     };
 
     if (log.action === 'DELETE') {
-      finalLog.isRestored = false;
+      payload.isRestored = false;
     }
 
-    // Non-blocking call: we don't await this in the UI thread
-    addDoc(collection(db, 'audit_logs'), finalLog);
+    // Strictly Non-Blocking: Fire and forget
+    addDoc(collection(db, 'audit_logs'), payload).catch((err) => {
+      console.error('Audit log background failure:', err);
+    });
   } catch (error) {
-    console.warn('[AUDIT_PROTOCOL_FAILURE]', error);
+    // Fail-Safe: Ensure the primary app lifecycle is never interrupted by logging issues
+    console.error('Audit log skipped:', error);
   }
 }

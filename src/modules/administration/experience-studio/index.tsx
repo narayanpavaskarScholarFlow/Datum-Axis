@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useCallback } from 'react';
@@ -61,7 +60,7 @@ import {
   FileSignature
 } from 'lucide-react';
 import { SystemUser, PrintLayout, UISettings, AuditLog, PermissionLevel } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { Label } from '@/components/ui/label';
@@ -70,7 +69,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { DocumentTemplateManager } from '@/components/document-template-manager';
 import { useFirestore, useCollection, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
-import { collection, doc } from 'firebase/firestore';
+import { collection, doc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { format, parseISO } from 'date-fns';
 
 const MODULE_NODES = [
@@ -124,15 +123,21 @@ export function ExperienceStudio({ currentUser }: { currentUser: SystemUser | nu
   const isSystemOwner = currentUser?.role === 'Master Admin' || currentUser?.id === 'admin-master-node';
 
   const addAuditEntry = useCallback((action: string, details: string) => {
-    const entryId = `AUDIT-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-    const entry: AuditLog = {
-      id: entryId,
-      timestamp: new Date().toISOString(),
-      user: currentUser?.name || 'System',
-      action,
-      details
-    };
-    setDocumentNonBlocking(doc(db, 'audit_logs', entryId), entry, { merge: true });
+    if (!db) return;
+    try {
+      const entry = {
+        timestamp: serverTimestamp(),
+        user: currentUser?.name || 'System',
+        action,
+        details,
+        module: 'Experience Studio',
+        severity: 'INFO'
+      };
+      // Use addDoc to ensure unique ID generation
+      addDoc(collection(db, 'audit_logs'), entry).catch(e => console.error('Studio Audit Failure:', e));
+    } catch (err) {
+      console.error('Audit log skipped:', err);
+    }
   }, [db, currentUser]);
 
   const handleSaveLayout = (layout: PrintLayout) => {
