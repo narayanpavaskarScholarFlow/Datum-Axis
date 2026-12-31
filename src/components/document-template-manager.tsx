@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -669,26 +668,26 @@ export function DocumentTemplateManager({
 
       {/* COLUMN 2: TOOLBAR & A4 CANVAS PREVIEW */}
       <div className="flex-1 flex flex-col bg-slate-100/50 relative overflow-hidden min-w-0">
-        <header className="h-16 border-b border-slate-200 dark:border-border bg-white/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-40 no-print overflow-x-auto whitespace-nowrap">
-           <div className="flex items-center gap-4 md:gap-6 flex-wrap py-2">
+        <header className="h-auto min-h-[52px] py-2.5 px-3 border-b border-slate-200 dark:border-border bg-white/80 backdrop-blur-md flex flex-nowrap items-center justify-between gap-2 shrink-0 z-40 no-print">
+           <div className="flex items-center gap-2 flex-nowrap shrink-0">
               <Select value={selectedDocType} onValueChange={setSelectedDocType}>
-                <SelectTrigger className="w-40 md:w-48 h-9 text-[10px] font-black uppercase rounded-lg border-slate-200"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-auto h-8 px-2.5 py-1.5 text-xs font-black uppercase rounded-lg border-slate-200 shrink-0 whitespace-nowrap"><SelectValue /></SelectTrigger>
                 <SelectContent className="rounded-xl shadow-2xl">
-                  {DOCUMENT_TYPES.map(t => <SelectItem key={t.toLowerCase().replace(' ', '_')} value={t.toLowerCase().replace(' ', '_')} className="text-[10px] font-bold uppercase py-2">{t}</SelectItem>)}
+                  {DOCUMENT_TYPES.map(t => <SelectItem key={t.toLowerCase().replace(' ', '_')} value={t.toLowerCase().replace(' ', '_')} className="text-xs font-bold uppercase py-2">{t}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <div className="h-6 w-[1px] bg-slate-200" />
-              <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-lg">
-                <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}><ZoomOut className="h-4 w-4" /></Button>
-                <span className="text-[9px] font-black w-10 text-center">{Math.round(zoom * 100)}%</span>
-                <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md" onClick={() => setZoom(Math.min(1.2, zoom + 0.1))}><ZoomIn className="h-4 w-4" /></Button>
+              <div className="h-6 w-[1px] bg-slate-200 shrink-0" />
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg shrink-0">
+                <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md shrink-0" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}><ZoomOut className="h-4 w-4" /></Button>
+                <span className="text-xs font-black w-8 text-center shrink-0">{Math.round(zoom * 100)}%</span>
+                <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md shrink-0" onClick={() => setZoom(Math.min(1.2, zoom + 0.1))}><ZoomIn className="h-4 w-4" /></Button>
               </div>
-              <div className="h-6 w-[1px] bg-slate-200" />
+              <div className="h-6 w-[1px] bg-slate-200 shrink-0" />
               <Button 
                 variant="outline" 
                 size="sm" 
                 className={cn(
-                  "h-9 rounded-lg font-black uppercase text-[9px] tracking-widest gap-2 transition-all",
+                  "h-8 px-2.5 py-1.5 rounded-lg font-black uppercase text-xs tracking-widest gap-2 transition-all shrink-0 whitespace-nowrap",
                   isPickAndPlaceActive ? "bg-primary text-white border-primary shadow-lg shadow-primary/20" : "bg-white text-slate-500 border-slate-200"
                 )}
                 onClick={() => {
@@ -702,16 +701,19 @@ export function DocumentTemplateManager({
                 <MousePointer2 className={cn("h-4 w-4", isPickAndPlaceActive && "animate-pulse")} /> PICK & PLACE
               </Button>
            </div>
-           <div className="flex items-center gap-4 flex-wrap py-2">
+           <div className="flex items-center gap-2 flex-nowrap min-w-0">
               <Select value={selectedRecordId || ''} onValueChange={setSelectedRecordId}>
-                <SelectTrigger className="w-56 md:w-64 h-9 text-[10px] font-black uppercase rounded-lg bg-primary/5 border-primary/20 text-primary">
-                  <div className="flex items-center gap-2 max-w-full"><Zap className="h-3 w-3" /><SelectValue placeholder="Live Data Sync" /></div>
+                <SelectTrigger className="min-w-0 max-w-[220px] h-8 px-2.5 py-1.5 text-xs font-black uppercase rounded-lg bg-primary/5 border-primary/20 text-primary shrink-0 whitespace-nowrap">
+                  <div className="flex items-center gap-2 max-w-full overflow-hidden">
+                    <Zap className="h-3 w-3 shrink-0" />
+                    <div className="truncate"><SelectValue placeholder="Live Data Sync" /></div>
+                  </div>
                 </SelectTrigger>
                 <SelectContent className="rounded-xl shadow-2xl">
-                  {previewRecords?.map(r => <SelectItem key={r.id} value={r.id} className="text-[10px] font-bold uppercase py-2">#{r.number || r.id} - {r.customerName || r.customer}</SelectItem>)}
+                  {previewRecords?.map(r => <SelectItem key={r.id} value={r.id} className="text-xs font-bold uppercase py-2">#{r.number || r.id} - {r.customerName || r.customer}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <Button size="sm" className="h-9 px-6 bg-slate-900 text-white rounded-lg font-black text-[9px] uppercase tracking-widest shadow-lg" onClick={() => activeLayout && onSaveLayout(activeLayout)}>Save Draft</Button>
+              <Button size="sm" className="h-8 px-4 py-1.5 bg-slate-900 text-white rounded-lg font-black text-xs uppercase tracking-widest shadow-lg shrink-0 whitespace-nowrap" onClick={() => activeLayout && onSaveLayout(activeLayout)}>Save Draft</Button>
            </div>
         </header>
 
