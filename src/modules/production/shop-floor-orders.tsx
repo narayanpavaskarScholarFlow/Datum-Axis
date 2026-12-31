@@ -71,12 +71,11 @@ import { useFirestore, useFirebase, deleteDocumentNonBlocking, updateDocumentNon
 import { doc, collection, setDoc, runTransaction, getDoc, serverTimestamp, arrayUnion, updateDoc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { logUserActivity } from '@/firebase/audit-logs';
-import { format, parseISO, isValid } from 'date-fns';
+import { format, isValid, parseISO } from 'date-fns';
 
 /**
  * Institutional Date Node Formatter
  * Safely handles Firestore Timestamps, ISO Strings, and Native Date objects.
- * Prevents "dateString.split is not a function" errors in the Decision Matrix.
  */
 function formatSafeDate(ts: any, pattern: string = 'dd.MM HH:mm') {
   if (!ts) return '---';
@@ -87,7 +86,6 @@ function formatSafeDate(ts: any, pattern: string = 'dd.MM HH:mm') {
   } else if (ts && ts.seconds !== undefined) {
     date = new Date(ts.seconds * 1000);
   } else {
-    // String or Number fallback
     date = parseISO(String(ts));
     if (!isValid(date)) {
       date = new Date(ts);
@@ -144,9 +142,25 @@ export function ShopFloorOrders({
   const [recordToDelete, setRecordToDelete] = useState<Order | null>(null);
 
   const currentUserNode = useMemo(() => users.find(u => u.id === (authUser?.uid)), [users, authUser]);
-  const isMasterAdmin = useMemo(() => {
+
+  // Robust, Case-Insensitive Admin Check
+  const isAdmin = useMemo(() => {
     if (!currentUserNode) return false;
-    return String(currentUserNode.role || '').toUpperCase().includes('ADMIN') || currentUserNode.id === 'admin-master-node';
+    const roleText = String(
+      currentUserNode?.role ||
+      currentUserNode?.userRole ||
+      currentUserNode?.designation ||
+      currentUserNode?.accessLevel ||
+      currentUserNode?.name ||
+      ''
+    ).toUpperCase();
+
+    return (
+      (currentUserNode as any)?.isAdmin === true ||
+      roleText.includes('ADMIN') ||
+      roleText.includes('MASTER') ||
+      currentUserNode?.id === 'admin-master-node'
+    );
   }, [currentUserNode]);
   
   const isLedgerReadOnly = permissions['orders-ledger'] === 'read';
@@ -205,7 +219,7 @@ export function ShopFloorOrders({
   }, [billing]);
 
   const handleApproveDirectWO = async (req: any) => {
-    if (!isMasterAdmin) {
+    if (!isAdmin) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
     }
@@ -249,7 +263,7 @@ export function ShopFloorOrders({
         transaction.set(counterRef, { current: nextSerial }, { merge: true });
         transaction.update(doc(db, 'work_order_requests', req.id), { 
           approvalStatus: 'APPROVED', 
-          approvedBy: currentUserNode?.name || 'Master Admin',
+          approvedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
           approvedAt: serverTimestamp(),
           createdWorkOrderId: finalId
         });
@@ -258,8 +272,8 @@ export function ShopFloorOrders({
       });
 
       logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
+        userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        userRole: currentUserNode?.role || 'Personnel',
         module: 'Work Orders',
         action: 'APPROVE',
         recordId: result.id,
@@ -278,7 +292,7 @@ export function ShopFloorOrders({
   };
 
   const handleApproveRework = async (order: Order) => {
-    if (!isMasterAdmin) {
+    if (!isAdmin) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
     }
@@ -294,7 +308,7 @@ export function ShopFloorOrders({
       const historyEntry: TaskHistoryEntry = {
         cycleLabel,
         archivedAt: new Date().toISOString(),
-        approvedBy: currentUserNode?.name || 'Master Admin',
+        approvedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
         reworkReason: order.reworkReason || 'Authorized by Admin',
         tasks: currentTasks
       };
@@ -302,7 +316,7 @@ export function ShopFloorOrders({
       await updateDoc(orderRef, {
         status: 'REWORK',
         reworkApprovalStatus: 'APPROVED',
-        reworkApprovedBy: currentUserNode?.name || 'Master Admin',
+        reworkApprovedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
         reworkApprovedAt: serverTimestamp(),
         reworkCount: reworkCount + 1,
         routing: [], 
@@ -312,8 +326,8 @@ export function ShopFloorOrders({
       });
 
       logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
+        userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        userRole: currentUserNode?.role || 'Personnel',
         module: 'Work Orders',
         action: 'REWORK_REOPEN',
         recordId: order.id,
@@ -332,7 +346,7 @@ export function ShopFloorOrders({
   };
 
   const handleRejectRequest = async (id: string, mode: 'NEW_WO' | 'REWORK') => {
-    if (!isMasterAdmin) {
+    if (!isAdmin) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
     }
@@ -350,7 +364,7 @@ export function ShopFloorOrders({
         await updateDoc(doc(db, 'orders', id), {
           reworkApprovalStatus: 'REJECTED',
           rejectionReason: reason,
-          reworkRejectedBy: currentUserNode?.name || 'Master Admin',
+          reworkRejectedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
           reworkRejectedAt: serverTimestamp(),
           status: 'Completed', 
           updatedAt: serverTimestamp()
@@ -358,15 +372,15 @@ export function ShopFloorOrders({
       } else {
         await updateDoc(doc(db, 'work_order_requests', id), {
           approvalStatus: 'REJECTED',
-          rejectedBy: currentUserNode?.name || 'Master Admin',
+          rejectedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
           rejectedAt: serverTimestamp(),
           rejectionReason: reason
         });
       }
 
       logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
+        userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        userRole: currentUserNode?.role || 'Personnel',
         module: 'Work Orders',
         action: 'REJECT',
         recordId: id,
@@ -388,14 +402,13 @@ export function ShopFloorOrders({
     <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
       <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
         <div className="flex-1 w-full md:w-auto flex items-center gap-4">
-          {/* Tabs navigation hidden on ledger view but kept on approvals for governance access */}
           {activeMainTab !== 'ledger' && (
             <Tabs value={activeMainTab} onValueChange={(v: any) => setActiveMainTab(v)} className="w-fit">
               <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
                 <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
                   Operational Ledger
                 </TabsTrigger>
-                {isMasterAdmin && (
+                {isAdmin && (
                   <TabsTrigger value="approvals" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-red-600 data-[state=active]:text-white shadow-sm relative">
                     Authorization Matrix
                     {totalPendingCount > 0 && (

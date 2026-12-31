@@ -112,9 +112,25 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
 
   // IDENTITY HUB
   const currentUserNode = useMemo(() => staff.find(u => u.id === (authUser?.uid)), [staff, authUser]);
-  const isMasterAdmin = useMemo(() => {
+
+  // Safe Case-Insensitive Admin Check
+  const isAdmin = useMemo(() => {
     if (!currentUserNode) return false;
-    return String(currentUserNode.role || '').toUpperCase().includes('ADMIN') || currentUserNode.id === 'admin-master-node';
+    const roleText = String(
+      currentUserNode?.role ||
+      currentUserNode?.userRole ||
+      currentUserNode?.designation ||
+      currentUserNode?.accessLevel ||
+      currentUserNode?.name ||
+      ''
+    ).toUpperCase();
+
+    return (
+      (currentUserNode as any)?.isAdmin === true ||
+      roleText.includes('ADMIN') ||
+      roleText.includes('MASTER') ||
+      currentUserNode?.id === 'admin-master-node'
+    );
   }, [currentUserNode]);
 
   // DROPDOWN MASTER INTEGRATION
@@ -278,7 +294,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         return isValid(date) ? format(date, 'dd.MM.yyyy') : isoStr;
       };
 
-      if (isNew && isDirectWO && !isMasterAdmin) {
+      if (isNew && isDirectWO && !isAdmin) {
         // REQUEST WORKFLOW: Non-admin users must submit a request for Direct WOs
         const requestId = `REQ-${Date.now()}`;
         const requestData = {
@@ -288,7 +304,7 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           priority, allocatedBudget: targetBudget, justification,
           projectOwner: projectOwner || 'Not Assigned',
           productionLead: lead || 'Unassigned',
-          requestedBy: currentUserNode?.name || 'System User',
+          requestedBy: currentUserNode?.name || authUser?.displayName || 'System User',
           requestedById: authUser?.uid || '',
           requestedAt: serverTimestamp(),
           approvalStatus: 'PENDING',
@@ -299,8 +315,8 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         await setDoc(doc(db, 'work_order_requests', requestId), requestData);
         
         logUserActivity(db, {
-          userName: currentUserNode?.name,
-          userRole: currentUserNode?.role,
+          userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+          userRole: currentUserNode?.role || 'Personnel',
           module: 'Work Orders',
           action: 'REQUEST_DIRECT',
           recordId: requestId,
@@ -319,14 +335,13 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
         const counterRef = doc(db, 'production_sequences', `${customerCode}_${typeCode}`);
         const counterDoc = await transaction.get(counterRef);
         
-        const nextSerial = (counterDoc.exists() ? counterDoc.data().current : 0) + 1;
+        const nextSerial = (counterDoc.exists() ? (counterDoc.data()?.current || 0) : 0) + 1;
         const finalId = isNew ? `${customerCode}-${typeCode}-${nextSerial.toString().padStart(3, '0')}` : displayId;
 
         const existingOrder = isNew ? null : orders.find(o => o.id === orderId);
         const currentProgress = existingOrder?.progress || 0;
         const currentInvoiceId = existingOrder?.invoiceId || '';
         
-        // RULE 1: Auto-move logic during save
         let nextStatus = status;
         let completedAt = existingOrder?.completedAt || null;
 
@@ -367,8 +382,8 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
       });
 
       logUserActivity(db, {
-        userName: currentUserNode?.name,
-        userRole: currentUserNode?.role,
+        userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        userRole: currentUserNode?.role || 'Personnel',
         module: 'Work Orders',
         action: isNew ? 'CREATE' : 'UPDATE',
         recordId: result.id,
@@ -415,8 +430,8 @@ export function OrderDetails({ orderId, prefilledData, onBack, customers, staff,
           <button type="button" onClick={onBack} className="h-12 px-6 rounded-xl text-slate-400 font-bold uppercase text-[10px] tracking-widest hover:text-slate-900 transition-all">Discard</button>
           {!readOnly && (
             <Button disabled={isCommitting} className="bg-[#001F3D] hover:bg-black text-white h-12 px-8 rounded-xl font-bold uppercase text-[10px] tracking-widest shadow-xl flex gap-3" onClick={handleCommitOrder}>
-              {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : (isDirectWOSelection && !isMasterAdmin) ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />} 
-              {isNew ? ((isDirectWOSelection && !isMasterAdmin) ? 'Request Approval' : 'Finalize Order') : 'Sync Identity'}
+              {isCommitting ? <Loader2 className="h-4 w-4 animate-spin" /> : (isDirectWOSelection && !isAdmin) ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />} 
+              {isNew ? ((isDirectWOSelection && !isAdmin) ? 'Request Approval' : 'Finalize Order') : 'Sync Identity'}
             </Button>
           )}
         </div>
