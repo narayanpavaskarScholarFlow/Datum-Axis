@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
@@ -204,7 +205,6 @@ export function ShopFloorOrders({
   }, [billing]);
 
   const handleApproveDirectWO = async (req: any) => {
-    console.log('CLICKED: AUTHORIZE_DIRECT', req);
     if (!isMasterAdmin) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
@@ -278,7 +278,6 @@ export function ShopFloorOrders({
   };
 
   const handleApproveRework = async (order: Order) => {
-    console.log('CLICKED: AUTHORIZE_REWORK', order.id);
     if (!isMasterAdmin) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
@@ -333,7 +332,6 @@ export function ShopFloorOrders({
   };
 
   const handleRejectRequest = async (id: string, mode: 'NEW_WO' | 'REWORK') => {
-    console.log('CLICKED: REJECT', mode, id);
     if (!isMasterAdmin) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
@@ -390,37 +388,31 @@ export function ShopFloorOrders({
     <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
       <header className="flex flex-col md:flex-row justify-between items-center gap-6 px-4 no-print">
         <div className="flex-1 w-full md:w-auto flex items-center gap-4">
-          {activeMainTab === 'ledger' && (
-             <Button 
-               variant="ghost" 
-               className="h-10 text-slate-400 gap-2 font-bold uppercase text-[10px] hover:text-[#001F3D] hover:bg-slate-100 rounded-xl transition-all" 
-               onClick={() => setActiveMainTab('approvals')}
-             >
-               <ArrowLeft className="h-4 w-4" /> BACK TO APPROVALS
-             </Button>
-          )}
-          
-          <Tabs value={activeMainTab} onValueChange={(v: any) => setActiveMainTab(v)} className="w-fit">
-            <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
-              <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
-                Operational Ledger
-              </TabsTrigger>
-              {isMasterAdmin && (
-                <TabsTrigger value="approvals" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-red-600 data-[state=active]:text-white shadow-sm relative">
-                  Authorization Matrix
-                  {totalPendingCount > 0 && (
-                    <span className="absolute -top-1 -right-1 h-5 w-5 bg-amber-500 text-white rounded-full flex items-center justify-center text-[9px] border-2 border-white font-bold animate-pulse">
-                      {totalPendingCount}
-                    </span>
-                  )}
+          {/* Tabs navigation hidden on ledger view but kept on approvals for governance access */}
+          {activeMainTab !== 'ledger' && (
+            <Tabs value={activeMainTab} onValueChange={(v: any) => setActiveMainTab(v)} className="w-fit">
+              <TabsList className="bg-slate-100 p-1 rounded-full h-12 inline-flex border border-slate-200 shadow-sm gap-1">
+                <TabsTrigger value="ledger" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-[#001F3D] data-[state=active]:text-white shadow-sm">
+                  Operational Ledger
                 </TabsTrigger>
-              )}
-            </TabsList>
-          </Tabs>
+                {isMasterAdmin && (
+                  <TabsTrigger value="approvals" className="rounded-full px-8 h-10 font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-red-600 data-[state=active]:text-white shadow-sm relative">
+                    Authorization Matrix
+                    {totalPendingCount > 0 && (
+                      <span className="absolute -top-1 -right-1 h-5 w-5 bg-amber-500 text-white rounded-full flex items-center justify-center text-[9px] border-2 border-white font-bold animate-pulse">
+                        {totalPendingCount}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                )}
+              </TabsList>
+            </Tabs>
+          )}
+          {activeMainTab === 'ledger' && <div className="flex-1" />}
         </div>
 
         {activeMainTab === 'ledger' && (
-          <div className="flex items-center gap-4 w-full md:w-auto">
+          <div className="flex items-center gap-4 w-full md:w-auto justify-end">
             <div className="relative group flex-1 md:w-64">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-300" />
               <Input placeholder="Search threads..." className="pl-10 h-10 bg-white border-slate-200 rounded-xl text-xs font-bold uppercase" value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} />
