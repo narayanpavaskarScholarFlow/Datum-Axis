@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -69,25 +70,10 @@ import {
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
-import { collection, query, where, orderBy, limit, doc } from 'firebase/firestore';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
+import { useFirestore } from '@/firebase';
+import { doc } from 'firebase/firestore';
 
 // --- CONSTANTS ---
-
-const DOCUMENT_TYPES = [
-  "Quotation", 
-  "Invoice", 
-  "Proforma", 
-  "Delivery Challan", 
-  "Purchase Order", 
-  "Purchase Invoice",
-  "Credit Note",
-  "Debit Note",
-  "Order", 
-  "Timeline"
-];
 
 const FONT_FAMILIES = [
   { name: 'Standard Sans', value: 'Inter' },
@@ -132,6 +118,62 @@ const SECTION_LIBRARY = [
   { id: 'footer', label: 'Footer' },
 ];
 
+const MODULE_DISPLAY_LABELS: Record<string, string> = {
+  customers: 'CUSTOMER IDENTITY',
+  vendors: 'VENDOR IDENTITY',
+  products: 'PRODUCT DATASHEET',
+  quotations: 'QUOTATION',
+  orders: 'WORK ORDER',
+  production: 'PRODUCTION BATCH',
+  quality: 'QUALITY REPORT',
+  hr: 'PERSONNEL PROFILE',
+  reports: 'ANALYTICAL REPORT',
+  settings: 'CONFIGURATION'
+};
+
+const MOCK_RECORDS: Record<string, any> = {
+  customers: {
+    id: "CUST-9999", name: "SAMPLE INDUSTRIAL CORP", shortCode: "SIC",
+    address: "123 Manufacturing Avenue, Industrial Estate, Bangalore 560001",
+    gstNumber: "29AAAAA0000A1Z5", contactPerson: "Mr. Ramesh Kumar",
+    contactNumber: "+91 98765 43210", email: "procurement@samplecorp.com",
+    city: "Bangalore", state: "Karnataka", type: "Corporate"
+  },
+  vendors: {
+    id: "VEND-8888", name: "PRECISION TOOLING SOLUTIONS", contact: "+91 91234 56789",
+    email: "sales@precisiontools.com", gstNumber: "27BBBBB1111B1Z2",
+    address: "456 Vendor Lane, Chakan MIDC, Pune 411501",
+    city: "Pune", state: "Maharashtra", type: "Manufacturer"
+  },
+  products: {
+    id: "PROD-7777", code: "TR-VMC-01", name: "High Precision VMC Milling Head",
+    description: "Multi-axis milling attachment with ceramic bearings and high-torque spindle node.",
+    hsn: "8466", gstRate: 18, saleRate: 145000, uom: "Nos"
+  },
+  quotations: {
+    number: "QT-2025-001", date: "22.05.2025", dueDate: "21.06.2025",
+    customerName: "SAMPLE INDUSTRIAL CORP", address: "123 Manufacturing Avenue, Industrial Estate, Bangalore 560001",
+    gstNumber: "29AAAAA0000A1Z5", type: "Quotation",
+    items: [
+      { description: "Precision Milling Assembly", hsn: "8466", qty: 2, price: 45000, gstRate: 18, total: 90000 },
+      { description: "Setup & Calibration Node", hsn: "9987", qty: 1, price: 15000, gstRate: 18, total: 15000 }
+    ],
+    subTotal: 105000, taxTotal: 18900, amount: 123900,
+    terms: "1. Validity: 30 days.\n2. Dispatch: Ex-works Pune."
+  },
+  orders: {
+    id: "WO-25-0042", customer: "SM INDUSTRIES", customerCode: "SMI",
+    startDate: "01.06.2025", endDate: "30.06.2025", typeOfWork: "Mould Manufacturing",
+    owner: "Jayant Patil", progress: 65, status: "Production",
+    items: [{ description: "Base Plate Plate Plate", hsn: "8466", qty: 1, price: 12000, total: 12000 }]
+  },
+  production: { id: "BATCH-8845", partName: "M10 Hex Bolt", targetQty: 5000, actualQty: 2450, status: "Running", type: "Mass Production" },
+  quality: { id: "QR-9012", drawingName: "Housing Bracket v2", verdict: "Pass", inspector: "Technical Auditor Node", createdAt: "20.05.2025", status: "Released", dimensions: [], checks: {} },
+  hr: { name: "John Doe", role: "VMC Operator", dept: "Tool Room", efficiency: 94, id: "EMP-001", email: "john@datum.com" },
+  reports: { title: "Monthly Yield Analysis", date: "31.05.2025", summary: "Nominal Performance Node", amount: 0, number: "REP-01" },
+  settings: { companyName: "DATUM AXIS", theme: "Light", version: "2.4", number: "CFG-MASTER" }
+};
+
 // --- DYNAMIC RENDERER ---
 
 const DynamicA4Renderer = ({ 
@@ -147,7 +189,7 @@ const DynamicA4Renderer = ({
   onDragEnd,
   draggingId
 }: { 
-  record: Partial<BillingRecord>, 
+  record: any, 
   layout: PrintLayout, 
   uiSettings: UISettings,
   selectedElementId: string | null,
@@ -183,24 +225,24 @@ const DynamicA4Renderer = ({
     switch (id) {
       case 'logo': return (
         <div className="w-full h-full flex items-center justify-center p-1 pointer-events-none">
-          {(record.companyLogo || uiSettings.brandLogo) && <img src={record.companyLogo || uiSettings.brandLogo} className="max-h-full max-w-full object-contain" alt="Logo" />}
+          {(uiSettings.brandLogo) && <img src={uiSettings.brandLogo} className="max-h-full max-w-full object-contain" alt="Logo" />}
         </div>
       );
       case 'companyInfo': return (
         <div className="space-y-0.5 leading-tight uppercase font-bold text-slate-700 pointer-events-none">
-           <p className="text-[1.2em] font-black text-[#001F3D]">{record.companyName || uiSettings.erpCompanyName}</p>
-           <p className="text-[0.7em] text-primary">{record.companyTagline || uiSettings.erpTagline}</p>
-           <p className="text-[0.65em] text-slate-500 mt-1 whitespace-pre-wrap">{record.companyAddress || uiSettings.erpAddress}</p>
-           <p className="text-[0.65em] text-slate-900 mt-1">GSTIN: {record.companyGst || uiSettings.erpGstNumber}</p>
+           <p className="text-[1.2em] font-black text-[#001F3D]">{uiSettings.erpCompanyName || 'DATUM AXIS'}</p>
+           <p className="text-[0.7em] text-primary">{uiSettings.erpTagline}</p>
+           <p className="text-[0.65em] text-slate-500 mt-1 whitespace-pre-wrap">{uiSettings.erpAddress}</p>
+           <p className="text-[0.65em] text-slate-900 mt-1">GSTIN: {uiSettings.erpGstNumber}</p>
         </div>
       );
-      case 'title': return <h2 className="font-display font-black uppercase text-[#001F3D] pointer-events-none">{record.type?.replace('_', ' ')}</h2>;
+      case 'title': return <h2 className="font-display font-black uppercase text-[#001F3D] pointer-events-none">{record.type || record.documentType || 'DOCUMENT'}</h2>;
       case 'docNumber': return <p className="font-code font-bold text-[#001F3D] pointer-events-none">#{record.number || record.id}</p>;
-      case 'docDate': return <p className="font-bold text-slate-500 uppercase tracking-tighter pointer-events-none">DATE: {record.date || record.startDate}</p>;
+      case 'docDate': return <p className="font-bold text-slate-500 uppercase tracking-tighter pointer-events-none">DATE: {record.date || record.startDate || record.createdAt}</p>;
       case 'validityDate': return <p className="font-bold text-slate-500 uppercase tracking-tighter pointer-events-none">VALID UNTIL: {record.dueDate || record.endDate || '---'}</p>;
       case 'billTo': return (
         <div className="space-y-1 text-slate-700 uppercase pointer-events-none">
-           <p className="text-[11px] font-black text-[#001F3D]">{record.customerName || record.customer}</p>
+           <p className="text-[11px] font-black text-[#001F3D]">{record.customerName || record.customer || record.name}</p>
            <p className="text-[9px] font-medium leading-relaxed whitespace-pre-wrap">{record.address}</p>
            <p className="text-[9px] font-black text-slate-900 mt-2">GST: {record.gstNumber || '---'}</p>
         </div>
@@ -211,36 +253,27 @@ const DynamicA4Renderer = ({
            <thead className="bg-[#001F3D] text-white">
               <tr className="text-[7px] font-black uppercase tracking-wider">
                  <th className="p-2 border-r border-white/10 text-center w-[10mm]">SR.</th>
-                 <th className="p-2 border-r border-white/10 text-left">IDENTITY PROTOCOL & DESCRIPTION</th>
+                 <th className="p-2 border-r border-white/10 text-left">DESCRIPTION NODE</th>
                  <th className="p-2 border-r border-white/10 text-center w-[18mm]">HSN/SAC</th>
                  <th className="p-2 border-r border-white/10 text-center w-[12mm]">QTY</th>
                  <th className="p-2 border-r border-white/10 text-right w-[24mm] pr-2">RATE (₹)</th>
-                 <th className="p-2 border-r border-white/10 text-center w-[12mm]">GST %</th>
-                 {isRevised && <th className="p-2 border-r border-white/10 text-center w-[15mm]">DISCOUNT (%)</th>}
                  <th className="p-2 text-right w-[24mm] pr-4">TOTAL (₹)</th>
               </tr>
            </thead>
            <tbody>
-              {(record.items || []).map((item, idx) => (
+              {(record.items || [{ description: 'SAMPLE ITEM ENTRY', hsn: '0000', qty: 1, price: 0, total: 0 }]).map((item: any, idx: number) => (
                 <tr key={idx} className="border-t border-slate-100 text-[9px] font-bold break-inside-avoid">
                    <td className="text-center py-4 border-r border-slate-100 align-top text-slate-300">{idx+1}</td>
                    <td className="p-2 border-r border-slate-100">
-                      <div className="flex flex-col gap-2 items-start">
+                      <div className="flex flex-col gap-1 items-start">
                         <span className="text-[#001F3D] font-black uppercase leading-tight">{item.description}</span>
-                        {item.note && <span className="text-[7px] text-slate-500 font-medium normal-case whitespace-pre-wrap leading-relaxed">{item.note}</span>}
-                        {item.imageUrl && (
-                          <div className="w-[30mm] h-[25mm] bg-white border border-slate-100 p-1 shrink-0 flex items-center justify-center overflow-hidden">
-                            <img src={item.imageUrl} className="max-h-full max-w-full object-contain" alt="Product" />
-                          </div>
-                        )}
+                        <span className="text-[7px] text-slate-500 font-medium normal-case">Mock identity node for preview architecture.</span>
                       </div>
                    </td>
                    <td className="text-center font-code py-4 border-r border-slate-100 text-slate-500 align-top">{item.hsn}</td>
                    <td className="text-center py-4 border-r border-slate-100 text-[#001F3D] align-top">{item.qty}</td>
-                   <td className="text-right pr-2 py-4 border-r border-slate-100 text-[#001F3D] align-top font-bold">₹ {item.price?.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                   <td className="text-center py-4 border-r border-slate-100 text-slate-500 align-top">{item.gstRate}%</td>
-                   {isRevised && <td className="text-center py-4 border-r border-white/10 text-primary align-top">{item.discount}%</td>}
-                   <td className="text-right pr-4 py-4 text-[#001F3D] align-top font-black">₹ {item.total?.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                   <td className="text-right pr-2 py-4 border-r border-slate-100 text-[#001F3D] align-top font-bold">₹ {item.price?.toLocaleString()}</td>
+                   <td className="text-right pr-4 py-4 text-[#001F3D] align-top font-black">₹ {item.total?.toLocaleString()}</td>
                 </tr>
               ))}
            </tbody>
@@ -249,45 +282,39 @@ const DynamicA4Renderer = ({
       case 'billingDetails': return (
         <div className="space-y-1.5 text-right w-full pointer-events-none">
           <div className="flex justify-between gap-10 text-[10px] font-bold text-slate-400">
-            <span>SUBTOTAL (EXCL. TAX)</span>
-            <span className="text-slate-700">₹ {record.subTotal?.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+            <span>SUBTOTAL (GROSS)</span>
+            <span className="text-slate-700">₹ {record.subTotal?.toLocaleString() || '0.00'}</span>
           </div>
-          {isRevised && record.discountTotal && record.discountTotal > 0 && (
-            <div className="flex justify-between gap-10 text-[10px] font-bold text-rose-500">
-              <span>DISCOUNT</span>
-              <span>- ₹ {record.discountTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
-            </div>
-          )}
           <div className="flex justify-between gap-10 text-[10px] font-bold text-slate-50">
-            <span>GST MATRIX TOTAL</span>
-            <span className="text-slate-700">₹ {record.taxTotal?.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+            <span>GST MATRIX</span>
+            <span className="text-slate-700">₹ {record.taxTotal?.toLocaleString() || '0.00'}</span>
           </div>
           <div className="border-y-2 border-[#001F3D] py-2 flex justify-between gap-10 text-lg font-display font-black text-[#001F3D] bg-[#FFFDE7] px-4 -mx-4">
             <span>GRAND TOTAL</span>
-            <span>₹ {record.amount?.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+            <span>₹ {record.amount?.toLocaleString() || '0.00'}</span>
           </div>
         </div>
       );
       case 'commercialTerms': return (
         <div className="space-y-1 pointer-events-none">
            <h4 className="text-[10px] font-black uppercase tracking-widest text-[#001F3D] border-l-4 border-primary pl-2 mb-1">TERMS & CONDITIONS</h4>
-           <div className="text-[9px] text-slate-500 whitespace-pre-wrap leading-relaxed">{record.terms || 'Standard industrial terms apply.'}</div>
+           <div className="text-[9px] text-slate-500 whitespace-pre-wrap leading-relaxed">{record.terms || 'Institutional terms apply.'}</div>
         </div>
       );
       case 'bankDetails': return (
         <div className="space-y-1 pointer-events-none">
-           <h4 className="text-[10px] font-black uppercase tracking-widest text-[#001F3D] border-l-4 border-emerald-500 pl-2 mb-1">BANK SETTLEMENT MATRIX</h4>
+           <h4 className="text-[10px] font-black uppercase tracking-widest text-[#001F3D] border-l-4 border-emerald-500 pl-2 mb-1">BANK SETTLEMENT</h4>
            <div className="text-[9px] text-slate-700 font-bold uppercase">
-              <p>{record.erpBankName || uiSettings.erpBankName}</p>
-              <p>A/C: {record.erpBankAccountNumber || uiSettings.erpBankAccountNumber}</p>
-              <p>IFSC: {record.erpBankIFSC || uiSettings.erpBankIFSC}</p>
+              <p>{uiSettings.erpBankName}</p>
+              <p>A/C: {uiSettings.erpBankAccountNumber}</p>
+              <p>IFSC: {uiSettings.erpBankIFSC}</p>
            </div>
         </div>
       );
       case 'signature': return (
         <div className="flex flex-col items-center gap-2 pointer-events-none">
-           {record.signatorySignature || uiSettings.signatorySignature ? <img src={record.signatorySignature || uiSettings.signatorySignature} className="max-h-16 object-contain" /> : <div className="h-10 w-20 border-2 border-dashed border-slate-100" />}
-           <div className="text-center"><p className="text-[10px] font-black uppercase">{record.signatoryName || uiSettings.signatoryName}</p><p className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">Authorized Signatory</p></div>
+           {uiSettings.signatorySignature ? <img src={uiSettings.signatorySignature} className="max-h-16 object-contain" /> : <div className="h-10 w-20 border-2 border-dashed border-slate-100" />}
+           <div className="text-center"><p className="text-[10px] font-black uppercase">{uiSettings.signatoryName}</p><p className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">Authorized Signatory</p></div>
         </div>
       );
       case 'watermark': return (
@@ -295,10 +322,10 @@ const DynamicA4Renderer = ({
           className="absolute inset-0 flex items-center justify-center pointer-events-none z-0"
           style={{ opacity: s.opacity ?? 0.05 }}
         >
-          {(record.companyLogo || uiSettings.brandLogo) && <img src={record.companyLogo || uiSettings.brandLogo} className="w-[100mm]" alt="Watermark" />}
+          {uiSettings.brandLogo && <img src={uiSettings.brandLogo} className="w-[100mm] opacity-10 grayscale" alt="Watermark" />}
         </div>
       );
-      case 'footer': return <div className="w-full text-center py-4 border-t border-slate-100 pointer-events-none"><p className="text-[7px] font-bold text-slate-300 uppercase tracking-[0.5em]">{record.companyName || uiSettings.erpCompanyName} • Institutional Fidelity v2.4</p></div>;
+      case 'footer': return <div className="w-full text-center py-4 border-t border-slate-100 pointer-events-none"><p className="text-[7px] font-bold text-slate-300 uppercase tracking-[0.5em]">{uiSettings.erpCompanyName} • Institutional Fidelity v2.4</p></div>;
       default: return null;
     }
   };
@@ -442,9 +469,7 @@ export function DocumentTemplateManager({
 }: { 
   activeModule: string, uiSettings: UISettings, onSaveLayout: (l: PrintLayout) => void, onDeleteLayout: (id: string) => void, onPublishLayout: (l: PrintLayout) => void, onActivateLayout: (l: PrintLayout) => void 
 }) {
-  const db = useFirestore();
   const { toast } = useToast();
-  const [selectedDocType, setSelectedDocType] = useState('quotation');
   const [activeLayout, setActiveLayout] = useState<PrintLayout | null>(null);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(0.7);
@@ -456,36 +481,16 @@ export function DocumentTemplateManager({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number, y: number } | null>(null);
 
-  const collectionName = useMemo(() => {
-    if (selectedDocType === 'order' || selectedDocType === 'timeline') return 'orders';
-    return 'billing';
-  }, [selectedDocType]);
-
-  const previewQuery = useMemoFirebase(() => {
-    let q = query(collection(db, collectionName), limit(5));
-    if (collectionName === 'billing') {
-      const typeStr = selectedDocType === 'invoice' ? 'invoice' : selectedDocType.toLowerCase().replace(' ', '_');
-      q = query(collection(db, 'billing'), where('type', '==', typeStr), limit(5));
-    }
-    return q;
-  }, [db, collectionName, selectedDocType]);
-
-  const { data: previewRecords } = useCollection<any>(previewQuery);
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (previewRecords && previewRecords.length > 0 && !selectedRecordId) {
-      setSelectedRecordId(previewRecords[0].id);
-    }
-  }, [previewRecords, selectedRecordId]);
-
   const activeRecord = useMemo(() => 
-    previewRecords?.find(r => r.id === selectedRecordId) || previewRecords?.[0] || {}, 
-    [previewRecords, selectedRecordId]
+    MOCK_RECORDS[activeModule] || MOCK_RECORDS['quotations'], 
+    [activeModule]
   );
 
   useEffect(() => {
-    const existing = uiSettings.allLayouts?.find(l => l.documentType === selectedDocType && l.isDraft);
+    if (!activeModule) return;
+    const layoutKey = activeModule;
+    const existing = uiSettings.allLayouts?.find(l => l.documentType === layoutKey && l.isDraft);
+    
     if (existing) {
       const existingIds = new Set(existing.sections.map(s => s.id));
       const missingSections = SECTION_LIBRARY
@@ -511,9 +516,9 @@ export function DocumentTemplateManager({
       }
     } else {
       setActiveLayout({
-        id: `draft-${selectedDocType}-${Date.now()}`,
-        name: `New ${selectedDocType} Layout`,
-        documentType: selectedDocType,
+        id: `draft-${layoutKey}-${Date.now()}`,
+        name: `New ${activeModule.toUpperCase()} Common Layout`,
+        documentType: layoutKey,
         orientation: 'portrait',
         showPageBorder: true,
         pageBorderWidth: 1.5,
@@ -537,7 +542,7 @@ export function DocumentTemplateManager({
         version: 1
       });
     }
-  }, [selectedDocType, uiSettings.allLayouts]);
+  }, [activeModule, uiSettings.allLayouts]);
 
   const handleUpdateSection = useCallback((updates: Partial<LayoutElement>, targetId?: string) => {
     const elementId = targetId || selectedElementId;
@@ -607,6 +612,12 @@ export function DocumentTemplateManager({
     toast({ title: "Section Node Placed" });
   };
 
+  const handleSaveDraft = () => {
+    if (!activeLayout) return;
+    const updated = { ...activeLayout, documentType: activeModule };
+    onSaveLayout(updated);
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -630,7 +641,6 @@ export function DocumentTemplateManager({
 
   return (
     <div className="flex h-full w-full overflow-hidden animate-in fade-in duration-700">
-      {/* COLUMN 1: SECTIONS NAVIGATOR */}
       <aside className="w-[200px] border-r border-slate-200 dark:border-border flex flex-col bg-slate-50/50 shrink-0 no-print">
         <div className="p-6 border-b border-slate-200 dark:border-border flex items-center justify-between">
           <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.3em]">Sections</h3>
@@ -666,21 +676,18 @@ export function DocumentTemplateManager({
         </ScrollArea>
       </aside>
 
-      {/* COLUMN 2: TOOLBAR & A4 CANVAS PREVIEW */}
       <div className="flex-1 flex flex-col bg-slate-100/50 relative overflow-hidden min-w-0">
         <header className="h-auto min-h-[52px] py-2.5 px-3 border-b border-slate-200 dark:border-border bg-white/80 backdrop-blur-md flex flex-nowrap items-center justify-between gap-2 shrink-0 z-40 no-print">
            <div className="flex items-center gap-2 flex-nowrap shrink-0">
-              <Select value={selectedDocType} onValueChange={setSelectedDocType}>
-                <SelectTrigger className="w-auto h-8 px-2.5 py-1.5 text-xs font-black uppercase rounded-lg border-slate-200 shrink-0 whitespace-nowrap"><SelectValue /></SelectTrigger>
-                <SelectContent className="rounded-xl shadow-2xl">
-                  {DOCUMENT_TYPES.map(t => <SelectItem key={t.toLowerCase().replace(' ', '_')} value={t.toLowerCase().replace(' ', '_')} className="text-xs font-bold uppercase py-2">{t}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <div className="h-8 px-3 bg-slate-900 text-white rounded-lg font-black text-[10px] uppercase tracking-widest shrink-0 whitespace-nowrap flex items-center gap-2">
+                 <Layout className="h-3.5 w-3.5" />
+                 {MODULE_DISPLAY_LABELS[activeModule] || activeModule.toUpperCase()}
+              </div>
               <div className="h-6 w-[1px] bg-slate-200 shrink-0" />
               <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg shrink-0">
-                <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md shrink-0" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}><ZoomOut className="h-4 w-4" /></Button>
-                <span className="text-xs font-black w-8 text-center shrink-0">{Math.round(zoom * 100)}%</span>
-                <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md shrink-0" onClick={() => setZoom(Math.min(1.2, zoom + 0.1))}><ZoomIn className="h-4 w-4" /></Button>
+                <button className="h-7 w-7 rounded-md shrink-0 flex items-center justify-center hover:bg-white transition-all" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}><ZoomOut className="h-4 w-4" /></button>
+                <span className="text-[10px] font-black w-8 text-center shrink-0">{Math.round(zoom * 100)}%</span>
+                <button className="h-7 w-7 rounded-md shrink-0 flex items-center justify-center hover:bg-white transition-all" onClick={() => setZoom(Math.min(1.2, zoom + 0.1))}><ZoomIn className="h-4 w-4" /></button>
               </div>
               <div className="h-6 w-[1px] bg-slate-200 shrink-0" />
               <Button 
@@ -702,18 +709,10 @@ export function DocumentTemplateManager({
               </Button>
            </div>
            <div className="flex items-center gap-2 flex-nowrap min-w-0">
-              <Select value={selectedRecordId || ''} onValueChange={setSelectedRecordId}>
-                <SelectTrigger className="min-w-0 max-w-[220px] h-8 px-2.5 py-1.5 text-xs font-black uppercase rounded-lg bg-primary/5 border-primary/20 text-primary shrink-0 whitespace-nowrap">
-                  <div className="flex items-center gap-2 max-w-full overflow-hidden">
-                    <Zap className="h-3 w-3 shrink-0" />
-                    <div className="truncate"><SelectValue placeholder="Live Data Sync" /></div>
-                  </div>
-                </SelectTrigger>
-                <SelectContent className="rounded-xl shadow-2xl">
-                  {previewRecords?.map(r => <SelectItem key={r.id} value={r.id} className="text-xs font-bold uppercase py-2">#{r.number || r.id} - {r.customerName || r.customer}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <Button size="sm" className="h-8 px-4 py-1.5 bg-slate-900 text-white rounded-lg font-black text-xs uppercase tracking-widest shadow-lg shrink-0 whitespace-nowrap" onClick={() => activeLayout && onSaveLayout(activeLayout)}>Save Draft</Button>
+              <Badge className="bg-primary/5 text-primary border-primary/20 font-black uppercase text-[8px] h-8 px-3 shrink-0 whitespace-nowrap gap-2">
+                 <Zap className="h-3 w-3" /> COMMON TEMPLATE ACTIVE
+              </Badge>
+              <Button size="sm" className="h-8 px-6 py-1.5 bg-slate-900 text-white rounded-lg font-black text-xs uppercase tracking-widest shadow-lg shrink-0 whitespace-nowrap" onClick={handleSaveDraft}>SAVE DRAFT</Button>
            </div>
         </header>
 
@@ -747,7 +746,6 @@ export function DocumentTemplateManager({
         </ScrollArea>
       </div>
 
-      {/* COLUMN 3: PROPERTIES PANEL */}
       <aside className="w-72 border-l border-slate-200 dark:border-border bg-white flex flex-col shrink-0 no-print z-50 shadow-xl">
         <div className="p-6 border-b border-slate-200 dark:border-border flex items-center justify-between">
           <h3 className="text-[10px] font-black uppercase text-slate-400 tracking-[0.3em]">Properties</h3>
@@ -755,7 +753,6 @@ export function DocumentTemplateManager({
         </div>
         <ScrollArea className="flex-1">
           <div className="p-6 space-y-10">
-            {/* 1. PAGE BORDER HUB */}
             <div className="space-y-6">
                <div className="flex items-center gap-3 border-l-4 border-slate-900 pl-4">
                   <Layout className="h-4 w-4 text-slate-900" />
@@ -862,9 +859,9 @@ export function DocumentTemplateManager({
                         <div className="space-y-1.5 flex-1">
                           <span className="text-[8px] font-bold text-slate-400">FONT SIZE (PT)</span>
                           <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-lg">
-                             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleUpdateSection({ fontSize: Math.max(6, (selectedElement.fontSize || 10) - 1) })}><Minus className="h-3 w-3" /></Button>
+                             <button className="h-7 w-7 rounded-md shrink-0 flex items-center justify-center hover:bg-white transition-all" onClick={() => handleUpdateSection({ fontSize: Math.max(6, (selectedElement.fontSize || 10) - 1) })}><Minus className="h-3 w-3" /></button>
                              <Input type="number" className="h-7 border-none bg-transparent text-center font-black text-xs" value={selectedElement.fontSize} onChange={e => handleUpdateSection({ fontSize: Number(e.target.value) })} />
-                             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleUpdateSection({ fontSize: Math.min(36, (selectedElement.fontSize || 10) + 1) })}><Plus className="h-3 w-3" /></Button>
+                             <button className="h-7 w-7 rounded-md shrink-0 flex items-center justify-center hover:bg-white transition-all" onClick={() => handleUpdateSection({ fontSize: Math.min(36, (selectedElement.fontSize || 10) + 1) })}><Plus className="h-3 w-3" /></button>
                           </div>
                         </div>
                      </div>
