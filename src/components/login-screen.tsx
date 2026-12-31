@@ -28,7 +28,7 @@ interface LoginScreenProps {
   brandLogo?: string;
 }
 
-export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps) {
+export function LoginScreen({ onLogin, users = [], brandLogo = '' }: LoginScreenProps) {
   const { toast } = useToast();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -60,16 +60,18 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
       // Ensure session strictly wipes on refresh
       await setPersistence(auth, inMemoryPersistence);
 
+      const normalizedUsername = username.trim().toLowerCase();
+
       // 1. GATEWAY PROTOCOL: Check for Custom Identities (Admin/Master Nodes)
-      const foundUser = users.find(u => 
-        (u.username && u.username.toLowerCase() === username.toLowerCase()) ||
-        (u.name && u.name.toLowerCase() === username.toLowerCase()) || 
-        (u.email && u.email.toLowerCase() === username.toLowerCase()) ||
-        (u.id && u.id.toLowerCase() === username.toLowerCase())
-      );
+      const foundUser = Array.isArray(users) ? users.find(u => 
+        (u.username && u.username.toLowerCase() === normalizedUsername) ||
+        (u.name && u.name.toLowerCase() === normalizedUsername) || 
+        (u.email && u.email.toLowerCase() === normalizedUsername) ||
+        (u.id && u.id.toLowerCase() === normalizedUsername)
+      ) : null;
       
-      const isMasterAdmin = (username.toLowerCase() === 'master admin' || username.toLowerCase() === 'admin') && password === 'admin123';
-      const isSuperMasterAdmin = (username.toLowerCase() === 'super master admin' || username.toLowerCase() === 'superadmin') && password === 'superadmin123';
+      const isMasterAdmin = (normalizedUsername === 'master admin' || normalizedUsername === 'admin') && password === 'admin123';
+      const isSuperMasterAdmin = (normalizedUsername === 'super master admin' || normalizedUsername === 'superadmin') && password === 'superadmin123';
       const isUserMatch = foundUser && (foundUser.password === password || (!foundUser.password && password === 'user123'));
 
       if (isMasterAdmin || isSuperMasterAdmin || isUserMatch) {
@@ -80,7 +82,14 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
         await signInWithEmailAndPassword(auth, username, password);
         onLogin(username);
       } else {
-        throw new Error("Secure gateway rejected identity credentials. Integrity check failed.");
+        // SECURITY PROTOCOL: Do not throw, set error message state to prevent Next.js runtime crash overlay
+        const failureMsg = "Secure gateway rejected identity credentials. Integrity check failed.";
+        setErrorMsg(failureMsg);
+        toast({ 
+          variant: "destructive", 
+          title: "Authentication Failed", 
+          description: failureMsg 
+        });
       }
     } catch (err: any) {
       console.error("[AUTH_GATEWAY_FAILURE]", err);
@@ -95,7 +104,6 @@ export function LoginScreen({ onLogin, users, brandLogo = '' }: LoginScreenProps
         description: msg 
       });
     } finally {
-      // CRITICAL: Ensure loading state is reset even on protocol termination
       setIsLoading(false);
     }
   };
