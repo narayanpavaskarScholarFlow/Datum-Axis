@@ -111,17 +111,13 @@ import {
   isWithinInterval, 
   format, 
   startOfToday, 
-  getDaysInMonth,
-  getDate,
   isValid,
-  subMonths,
   isAfter,
   differenceInDays
 } from 'date-fns';
 import { Switch } from '@/components/ui/switch';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { useFirestore, setDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking, useFirebase, useMemoFirebase, useCollection } from '@/firebase';
+import { useFirestore, setDocumentNonBlocking, deleteDocumentNonBlocking, useFirebase, useMemoFirebase, useCollection } from '@/firebase';
 import { doc, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import html2canvas from 'html2canvas';
@@ -940,7 +936,7 @@ const FullPageEditor = ({
                   </div>
                 ) : (
                   <Select disabled={readOnly} value={formData.taxMode ?? 'WITH_GST'} onValueChange={(val: any) => setFormData(prev => ({ ...prev, taxMode: val }))}>
-                    <SelectTrigger className="h-10 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-[10px] font-bold uppercase shadow-sm">
+                    <SelectTrigger className="h-10 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-[10px] font-black uppercase shadow-sm">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl shadow-2xl">
@@ -1277,16 +1273,6 @@ const FullPageEditor = ({
           </div>
         </div>
       </div>
-
-      <div id="quotation-print-matrix" className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
-        {(printData || formData) && (
-          <DynamicA4Renderer 
-            record={printData || formData} 
-            layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [], showPageBorder: true, pageBorderWidth: 1.5, pageBorderStyle: 'solid', pageBorderColor: '#0B3B73' } as any} 
-            uiSettings={uiSettings} 
-          />
-        )}
-      </div>
     </div>
   );
 };
@@ -1458,14 +1444,14 @@ export function BillingManagement(param) {
               invoiceNumber: finalRecord.number, 
               status: 'Invoiced',
               reworkAllowed: false,
-              updatedAt: new Date().toISOString() 
+              updatedAt: serverTimestamp() 
             });
           }
 
           if (isPaymentType && formData.sourceDocId) {
             const sourceRef = doc(db, 'billing', formData.sourceDocId);
             const nextStatus = remainingBalance <= 0 ? 'Paid' : 'PARTIALLY PAID';
-            transaction.update(sourceRef, { status: nextStatus, updatedAt: new Date().toISOString() });
+            transaction.update(sourceRef, { status: nextStatus, updatedAt: serverTimestamp() });
           }
 
           return { success: true };
@@ -1816,7 +1802,46 @@ export function BillingManagement(param) {
       </div>
 
       <RevisionHistoryDialog historyBaseNumber={historyBaseNumber} isHistoryOpen={isHistoryOpen} setIsHistoryOpen={setIsHistoryOpen} records={records} />
-      <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>{deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}<DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle></DialogHeader><div className="p-10 space-y-8">{deleteStep === 1 && (<div className="space-y-6"><Label className="text-[10px] font-black uppercase text-slate-50">PASSWORD</Label><div className="relative"><Input type={showDeletePassword ? "text" : "password"} className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" value={passwordAttempt} onChange={e => setPasswordAttempt(e.target.value)} /><button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">{showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div><Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>{isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}</Button></div>)}{deleteStep === 3 && (<div className="text-center space-y-6"><p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button></div></div>)}</div></DialogContent></Dialog>
+      
+      <Dialog open={isDeleteModalOpen} onOpenChange={o => { if (!o) { setIsDeleteModalOpen(false); erpRecoveryProtocol(); } }}>
+        <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
+          <DialogHeader className={cn("p-10 text-white flex flex-row items-center gap-6", deleteStep === 3 ? "bg-red-600" : "bg-[#001F3D]")}>
+            {deleteStep === 3 ? <AlertTriangle className="h-12 w-12" /> : <ShieldCheck className="h-12 w-12" />}
+            <DialogTitle className="text-2xl font-display font-black uppercase">{deleteStep === 3 ? 'DESTRUCTION' : 'SECURITY VERIFICATION'}</DialogTitle>
+          </DialogHeader>
+          <div className="p-10 space-y-8">
+            {deleteStep === 1 && (
+              <div className="space-y-6">
+                <Label className="text-[10px] font-black uppercase text-slate-500">PASSWORD</Label>
+                <div className="relative">
+                  <Input 
+                    type={showDeletePassword ? "text" : "password"} 
+                    className="h-16 bg-slate-50 border-none rounded-none text-center text-xl font-bold" 
+                    value={passwordAttempt} 
+                    onChange={e => setPasswordAttempt(e.target.value)} 
+                  />
+                  <button type="button" onClick={() => setShowDeletePassword(!showDeletePassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300">
+                    {showDeletePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <Button className="w-full h-14 bg-[#001F3D] text-white rounded-none" onClick={handleVerifyPassword} disabled={isVerifyingPassword || !passwordAttempt}>
+                  {isVerifyingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : 'VERIFY'}
+                </Button>
+              </div>
+            )}
+            {deleteStep === 3 && (
+              <div className="text-center space-y-6">
+                <p className="text-lg font-bold uppercase">Confirm deletion of {recordToDelete?.number}?</p>
+                <div className="flex gap-4">
+                  <Button variant="ghost" className="flex-1 rounded-none h-12" onClick={() => { setIsDeleteModalOpen(false); erpRecoveryProtocol(); }}>CANCEL</Button>
+                  <Button className="flex-1 bg-red-600 text-white rounded-none h-12 uppercase font-bold" onClick={handleFinalDelete}>CONFIRM DELETE</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!duplicateWODialog} onOpenChange={(open) => !open && setDuplicateWODialog(null)}>
         <DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl">
           <DialogHeader className="p-10 bg-[#001F3D] text-white flex flex-row items-center gap-6">
@@ -1841,11 +1866,8 @@ export function BillingManagement(param) {
                  {duplicateWODialog?.record.type === 'invoice' ? `Work Order: ${duplicateWODialog?.existingId}` : `Work Order ID: ${duplicateWODialog?.existingId}`}
                </p>
             </div>
-            
             <div className="flex flex-col gap-3">
-              <Button variant="ghost" className="w-full h-12 rounded-none font-black uppercase text-[10px] text-slate-400" onClick={() => setDuplicateWODialog(null)}>
-                OK
-              </Button>
+              <Button variant="ghost" className="w-full h-12 rounded-none font-black uppercase text-[10px] text-slate-400" onClick={() => setDuplicateWODialog(null)}>OK</Button>
             </div>
           </div>
         </DialogContent>
@@ -1853,5 +1875,3 @@ export function BillingManagement(param) {
     </div>
   );
 }
-
-    
