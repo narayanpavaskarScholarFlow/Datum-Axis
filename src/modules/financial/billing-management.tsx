@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -365,7 +364,7 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
 
   return (
     <div className={cn("relative bg-white mx-auto flex flex-col", layout.orientation === 'landscape' ? "w-[297mm]" : "w-[210mm]")} style={{ minHeight: layout.orientation === 'landscape' ? '210mm' : '297mm' }}>
-       <div className="quotation-print-sheet" style={{ border: '1px solid #0B3B73 !important', padding: '8mm !important', minHeight: 'calc(297mm - 20mm) !important', boxSizing: 'border-box !important' }}>
+       <div className="quotation-print-outer-border print:border print:border-[#0B3B73] print:box-border print:p-6" style={{ border: '1.5px solid #0B3B73', padding: '8mm', minHeight: 'calc(297mm - 20mm)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
          {staticSections.map(section => (
            <div 
              key={section.id} 
