@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
@@ -150,6 +149,15 @@ export function ShopFloorOrders({
       });
   }, [allRequests, approvalStatusFilter]);
 
+  const filteredReworks = useMemo(() => {
+    return orders.filter(o => o.reworkApprovalStatus === approvalStatusFilter)
+      .sort((a, b) => {
+         const timeA = a.reworkRequestedAt?.seconds ? a.reworkRequestedAt.seconds * 1000 : new Date(a.reworkRequestedAt || 0).getTime();
+         const timeB = b.reworkRequestedAt?.seconds ? b.reworkRequestedAt.seconds * 1000 : new Date(b.reworkRequestedAt || 0).getTime();
+         return timeB - timeA;
+      });
+  }, [orders, approvalStatusFilter]);
+
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
       const isCompleted = order.status === 'Completed' || order.status === 'COMPLETED' || order.status === 'Delivered';
@@ -242,7 +250,6 @@ export function ShopFloorOrders({
     } finally {
       setProcessingId(null);
       erpRecoveryProtocol();
-      document.body.style.pointerEvents = "";
     }
   };
 
@@ -298,7 +305,6 @@ export function ShopFloorOrders({
     } finally {
       setProcessingId(null);
       erpRecoveryProtocol();
-      document.body.style.pointerEvents = "";
     }
   };
 
@@ -353,7 +359,6 @@ export function ShopFloorOrders({
     } finally {
       setProcessingId(null);
       erpRecoveryProtocol();
-      document.body.style.pointerEvents = "";
     }
   };
 
@@ -528,6 +533,7 @@ export function ShopFloorOrders({
                                    <TableHead className="font-bold text-[9px] uppercase text-slate-400 py-6 px-10">WO Node</TableHead>
                                    <TableHead className="font-bold text-[9px] uppercase text-slate-400">Account</TableHead>
                                    <TableHead className="font-bold text-[9px] uppercase text-slate-400">Requested By</TableHead>
+                                   <TableHead className="font-bold text-[9px] uppercase">Reason</TableHead>
                                    <TableHead className="text-right px-10 w-48">Decision Matrix</TableHead>
                                 </TableRow>
                              </TableHeader>
@@ -536,14 +542,22 @@ export function ShopFloorOrders({
                                   <TableRow key={order.id} className="h-28 border-slate-50 hover:bg-slate-50/30 transition-all">
                                      <TableCell className="px-10"><span className="text-lg font-display font-black text-primary">#{order.id}</span></TableCell>
                                      <TableCell><span className="text-sm font-black text-[#001F3D] uppercase">{order.customer}</span></TableCell>
-                                     <TableCell><span className="text-sm font-black text-slate-700 uppercase">{order.reworkRequestedBy}</span></TableCell>
+                                     <TableCell>
+                                       <div className="flex flex-col">
+                                          <span className="text-sm font-black text-slate-700 uppercase">{order.reworkRequestedBy}</span>
+                                          <span className="text-[8px] text-slate-400 font-bold uppercase mt-1">{order.reworkRequestedAt ? format(parseISO(order.reworkRequestedAt), 'dd.MM HH:mm') : '---'}</span>
+                                       </div>
+                                     </TableCell>
+                                     <TableCell><p className="text-[10px] text-slate-500 italic max-w-md line-clamp-2">"{order.reworkReason}"</p></TableCell>
                                      <TableCell className="text-right px-10">
-                                        <div className="flex justify-end gap-3">
-                                           <Button variant="outline" size="sm" disabled={!!processingId} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 font-black text-[9px] uppercase" onClick={() => handleRejectRequest(order.id, 'REWORK')}>Reject</Button>
-                                           <Button size="sm" disabled={!!processingId} className="rounded-xl h-10 px-6 bg-emerald-600 text-white font-black text-[9px] uppercase shadow-lg" onClick={() => handleApproveRework(order)}>
-                                              {processingId === order.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Authorize Rework'}
-                                           </Button>
-                                        </div>
+                                        {order.reworkApprovalStatus === 'PENDING' ? (
+                                          <div className="flex justify-end gap-3">
+                                             <Button variant="outline" size="sm" disabled={!!processingId} className="rounded-xl h-10 px-4 border-slate-200 text-red-500 font-black text-[9px] uppercase" onClick={() => handleRejectRequest(order.id, 'REWORK')}>Reject</Button>
+                                             <Button size="sm" disabled={!!processingId} className="rounded-xl h-10 px-6 bg-emerald-600 text-white font-black text-[9px] uppercase shadow-lg" onClick={() => handleApproveRework(order)}>
+                                                {processingId === order.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Authorize Rework'}
+                                             </Button>
+                                          </div>
+                                        ) : <Badge className="bg-slate-100 text-slate-400 border-none text-[8px] font-black uppercase px-3 py-1">{order.reworkApprovalStatus}</Badge>}
                                      </TableCell>
                                   </TableRow>
                                 ))}
