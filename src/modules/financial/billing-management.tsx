@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
@@ -167,6 +168,7 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
   const isGstApplicable = record.taxMode !== 'WITHOUT_GST';
   const isDeliveryChallan = record.type === 'delivery_challan';
   const isPaymentDoc = record.type === 'inward_payment' || record.type === 'outward_payment';
+  const showPageBorder = layout.showPageBorder !== false;
 
   const getSectionContent = (id: string) => {
     switch (id) {
@@ -364,7 +366,20 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
 
   return (
     <div className={cn("relative bg-white mx-auto flex flex-col", layout.orientation === 'landscape' ? "w-[297mm]" : "w-[210mm]")} style={{ minHeight: layout.orientation === 'landscape' ? '210mm' : '297mm' }}>
-       <div className="quotation-print-outer-border print:border print:border-[#0B3B73] print:box-border print:p-6" style={{ border: '1.5px solid #0B3B73', padding: '8mm', minHeight: 'calc(297mm - 20mm)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+       <div 
+         className={cn(
+           "quotation-print-outer-border print:box-border print:p-6",
+           showPageBorder ? 'border-[1.5px] border-[#0B3B73] print:border-[1.5px] print:border-[#0B3B73]' : 'border-0 print:border-0'
+         )} 
+         style={{ 
+           border: showPageBorder ? '1.5px solid #0B3B73' : 'none', 
+           padding: '8mm', 
+           minHeight: 'calc(297mm - 20mm)', 
+           boxSizing: 'border-box', 
+           display: 'flex', 
+           flexDirection: 'column' 
+         }}
+       >
          {staticSections.map(section => (
            <div 
              key={section.id} 
@@ -1599,7 +1614,7 @@ export function BillingManagement({
       .map(invoice => {
         const totalReceived = (records || [])
           .filter(r => r.type === 'inward_payment' && r.sourceDocId === invoice.id && (r.status === 'Paid' || r.status === 'Authorized' || r.status === 'Completed'))
-          .reduce((acc, r) => acc + (r.amount || 0), 0);
+          .reduce((acc, r) => acc + (acc + (r.amount || 0)), 0);
         const pending = (invoice.amount || 0) - totalReceived;
         const dueDate = invoice.dueDate ? parseISO(invoice.dueDate) : null;
         const followUpDate = invoice.nextFollowUpDate ? parseISO(invoice.nextFollowUpDate) : null;
@@ -1807,7 +1822,7 @@ export function BillingManagement({
       {/* HIDDEN PERSISTENT PRINT MATRIX NODE */}
       <div id="quotation-print-matrix" className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
         {(printData || formData) && (
-          <DynamicA4Renderer record={printData || formData} layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [] } as any} uiSettings={uiSettings} />
+          <DynamicA4Renderer record={printData || formData} layout={activeDesignerTemplate || { id: 'fallback', name: 'Standard', orientation: 'portrait', isPublished: true, isDraft: false, version: 1, sections: [], showPageBorder: true } as any} uiSettings={uiSettings} />
         )}
       </div>
 

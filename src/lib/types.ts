@@ -181,6 +181,7 @@ export interface Customer {
   shippingAddress?: string;
   pincode?: string;
   state?: string;
+  customerType?: string;
   creditDays?: string;
   creditLimit?: string;
   attachments?: any;
@@ -496,6 +497,7 @@ export interface PrintLayout {
   sections: LayoutElement[];
   isPublished: boolean;
   isDraft: boolean;
+  showPageBorder?: boolean;
   status?: 'Published' | 'Active' | 'Archived' | 'Draft';
   version: number;
   publishedBy?: string;

@@ -146,6 +146,7 @@ const DynamicA4Renderer = ({
   draggingId: string | null
 }) => {
   const isRevised = record.revisionNumber && parseInt(record.revisionNumber) > 0;
+  const showBorder = layout.showPageBorder !== false;
 
   const getSectionStyles = (id: string) => {
     const s = layout.sections.find(section => section.id === id);
@@ -308,9 +309,13 @@ const DynamicA4Renderer = ({
       className={cn(
         "relative bg-white mx-auto flex flex-col shadow-2xl touch-none", 
         layout.orientation === 'landscape' ? "w-[297mm]" : "w-[210mm]",
-        isPickAndPlaceActive && "cursor-crosshair"
+        isPickAndPlaceActive && "cursor-crosshair",
+        showBorder ? "border-[1.5px] border-[#0B3B73]" : "border-none"
       )} 
-      style={{ minHeight: layout.orientation === 'landscape' ? '210mm' : '297mm' }}
+      style={{ 
+        minHeight: layout.orientation === 'landscape' ? '210mm' : '297mm',
+        boxSizing: 'border-box'
+      }}
     >
        {backgroundSections.map(s => (
          <div 
@@ -503,6 +508,7 @@ export function DocumentTemplateManager({
         name: `New ${selectedDocType} Layout`,
         documentType: selectedDocType,
         orientation: 'portrait',
+        showPageBorder: true,
         sections: SECTION_LIBRARY.map((s, idx) => ({
           id: s.id,
           label: s.label,
@@ -665,6 +671,23 @@ export function DocumentTemplateManager({
                 <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md" onClick={() => setZoom(Math.min(1.2, zoom + 0.1))}><ZoomIn className="h-4 w-4" /></Button>
               </div>
               <div className="h-6 w-[1px] bg-slate-200" />
+              <div className="flex bg-slate-100 p-1 rounded-xl">
+                <button 
+                  onClick={() => setActiveLayout(prev => prev ? { ...prev, showPageBorder: true } : null)}
+                  className={cn(
+                    "h-7 px-3 text-[8px] font-black uppercase rounded-lg transition-all",
+                    activeLayout?.showPageBorder !== false ? "bg-white text-primary shadow-sm" : "text-slate-400"
+                  )}
+                >WITH BORDER</button>
+                <button 
+                  onClick={() => setActiveLayout(prev => prev ? { ...prev, showPageBorder: false } : null)}
+                  className={cn(
+                    "h-7 px-3 text-[8px] font-black uppercase rounded-lg transition-all",
+                    activeLayout?.showPageBorder === false ? "bg-white text-[#E10600] shadow-sm" : "text-slate-400"
+                  )}
+                >WITHOUT BORDER</button>
+              </div>
+              <div className="h-6 w-[1px] bg-slate-200" />
               <Button 
                 variant="outline" 
                 size="sm" 
@@ -788,4 +811,3 @@ export function DocumentTemplateManager({
     </div>
   );
 }
-
