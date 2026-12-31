@@ -80,26 +80,6 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
 
   const currentUserNode = users.find(u => u.id === (authUser?.uid));
 
-  // Safe Case-Insensitive Admin Check
-  const isAdmin = useMemo(() => {
-    if (!currentUserNode) return false;
-    const roleText = String(
-      currentUserNode?.role ||
-      currentUserNode?.userRole ||
-      currentUserNode?.designation ||
-      currentUserNode?.accessLevel ||
-      currentUserNode?.name ||
-      ''
-    ).toUpperCase();
-
-    return (
-      (currentUserNode as any)?.isAdmin === true ||
-      roleText.includes('ADMIN') ||
-      roleText.includes('MASTER') ||
-      currentUserNode?.id === 'admin-master-node'
-    );
-  }, [currentUserNode]);
-
   const completedOrders = useMemo(() => {
     return orders.filter(order => {
       const isCompleted = order.status === 'Completed' || order.status === 'COMPLETED' || order.status === 'Delivered';
@@ -124,6 +104,25 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
   }, [billing]);
 
   const handleRequestRework = async () => {
+    const activeUser = currentUserNode || authUser || null;
+    const roleText = String(
+      activeUser?.role ||
+      activeUser?.userRole ||
+      activeUser?.designation ||
+      activeUser?.accessLevel ||
+      (activeUser as any)?.displayName ||
+      activeUser?.name ||
+      ''
+    ).toUpperCase();
+
+    const hasAdminClearance =
+      (activeUser as any)?.isAdmin === true ||
+      roleText.includes('ADMIN') ||
+      roleText.includes('MASTER') ||
+      (activeUser as any)?.id === 'admin-master-node';
+
+    console.log('WO Auth Debug:', { activeUser, roleText, hasAdminClearance });
+
     const trimmedReason = reworkReason.trim();
     if (!selectedOrder || !trimmedReason) {
       toast({ variant: "destructive", title: "Reason Required", description: "Technical justification is mandatory." });
@@ -133,8 +132,9 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
     setIsSubmitting(true);
     try {
       const orderRef = doc(db, 'orders', selectedOrder.id);
+      const auditUser = activeUser?.name || (activeUser as any)?.displayName || 'Master Admin';
       
-      if (isAdmin) {
+      if (hasAdminClearance) {
         const currentTasks = selectedOrder.routing || [];
         const reworkCount = selectedOrder.reworkCount || 0;
         const cycleLabel = reworkCount === 0 ? "Original Run" : `Rework #${reworkCount}`;
@@ -142,7 +142,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
         const historyEntry: TaskHistoryEntry = {
           cycleLabel,
           archivedAt: new Date().toISOString(),
-          approvedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+          approvedBy: auditUser,
           reworkReason: trimmedReason,
           tasks: currentTasks
         };
@@ -150,7 +150,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
         await updateDoc(orderRef, {
           status: 'REWORK',
           reworkApprovalStatus: 'APPROVED',
-          reworkApprovedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+          reworkApprovedBy: auditUser,
           reworkApprovedAt: serverTimestamp(),
           reworkReason: trimmedReason,
           reworkTargetDate: reworkTargetDate || null,
@@ -162,8 +162,8 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
         });
 
         logUserActivity(db, {
-          userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
-          userRole: currentUserNode?.role || 'Personnel',
+          userName: auditUser,
+          userRole: (activeUser as any)?.role || 'Personnel',
           module: 'Work Orders',
           action: 'REWORK_REOPEN',
           recordId: selectedOrder.id,
@@ -175,7 +175,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
       } else {
         await updateDoc(orderRef, {
           reworkApprovalStatus: 'PENDING',
-          reworkRequestedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+          reworkRequestedBy: auditUser,
           reworkRequestedAt: serverTimestamp(),
           reworkReason: trimmedReason,
           reworkTargetDate: reworkTargetDate || null,
@@ -183,8 +183,8 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
         });
 
         logUserActivity(db, {
-          userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
-          userRole: currentUserNode?.role || 'Personnel',
+          userName: auditUser,
+          userRole: (activeUser as any)?.role || 'Personnel',
           module: 'Work Orders',
           action: 'REWORK_REQUEST',
           recordId: selectedOrder.id,
@@ -208,20 +208,41 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
   };
 
   const handleApproveRework = async (order: Order) => {
-    if (!isAdmin) {
+    const activeUser = currentUserNode || authUser || null;
+    const roleText = String(
+      activeUser?.role ||
+      activeUser?.userRole ||
+      activeUser?.designation ||
+      activeUser?.accessLevel ||
+      (activeUser as any)?.displayName ||
+      activeUser?.name ||
+      ''
+    ).toUpperCase();
+
+    const hasAdminClearance =
+      (activeUser as any)?.isAdmin === true ||
+      roleText.includes('ADMIN') ||
+      roleText.includes('MASTER') ||
+      (activeUser as any)?.id === 'admin-master-node';
+
+    console.log('WO Auth Debug:', { activeUser, roleText, hasAdminClearance });
+
+    if (!hasAdminClearance) {
       alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
       return;
     }
+
     try {
       const orderRef = doc(db, 'orders', order.id);
       const currentTasks = order.routing || [];
       const reworkCount = order.reworkCount || 0;
       const cycleLabel = reworkCount === 0 ? "Original Run" : `Rework #${reworkCount}`;
+      const auditUser = activeUser?.name || (activeUser as any)?.displayName || 'Master Admin';
       
       const historyEntry: TaskHistoryEntry = {
         cycleLabel,
         archivedAt: new Date().toISOString(),
-        approvedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        approvedBy: auditUser,
         reworkReason: order.reworkReason || 'Authorized by Admin',
         tasks: currentTasks
       };
@@ -229,7 +250,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
       await updateDoc(orderRef, {
         status: 'REWORK',
         reworkApprovalStatus: 'APPROVED',
-        reworkApprovedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        reworkApprovedBy: auditUser,
         reworkApprovedAt: serverTimestamp(),
         reworkCount: (order.reworkCount || 0) + 1,
         routing: [],
@@ -239,8 +260,8 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
       });
 
       logUserActivity(db, {
-        userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
-        userRole: currentUserNode?.role || 'Personnel',
+        userName: auditUser,
+        userRole: (activeUser as any)?.role || 'Personnel',
         module: 'Work Orders',
         action: 'REWORK_REOPEN',
         recordId: order.id,
@@ -257,19 +278,45 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
   };
 
   const handleExecuteRejection = async () => {
+    const activeUser = currentUserNode || authUser || null;
+    const roleText = String(
+      activeUser?.role ||
+      activeUser?.userRole ||
+      activeUser?.designation ||
+      activeUser?.accessLevel ||
+      (activeUser as any)?.displayName ||
+      activeUser?.name ||
+      ''
+    ).toUpperCase();
+
+    const hasAdminClearance =
+      (activeUser as any)?.isAdmin === true ||
+      roleText.includes('ADMIN') ||
+      roleText.includes('MASTER') ||
+      (activeUser as any)?.id === 'admin-master-node';
+
+    console.log('WO Auth Debug:', { activeUser, roleText, hasAdminClearance });
+
+    if (!hasAdminClearance) {
+      alert('AUTHORIZATION_ERROR: Identity node lacks administrative clearance.');
+      return;
+    }
+
     if (!selectedOrder || !rejectionNote.trim()) return;
     try {
+      const auditUser = activeUser?.name || (activeUser as any)?.displayName || 'Master Admin';
+
       await updateDoc(doc(db, 'orders', selectedOrder.id), {
         reworkApprovalStatus: 'REJECTED',
         rejectionReason: rejectionNote,
-        reworkRejectedBy: currentUserNode?.name || authUser?.displayName || 'Master Admin',
+        reworkRejectedBy: auditUser,
         reworkRejectedAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
 
       logUserActivity(db, {
-        userName: currentUserNode?.name || authUser?.displayName || 'Master Admin',
-        userRole: currentUserNode?.role || 'Personnel',
+        userName: auditUser,
+        userRole: (activeUser as any)?.role || 'Personnel',
         module: 'Work Orders',
         action: 'REJECT',
         recordId: selectedOrder.id,
@@ -304,7 +351,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
               <div className="p-2 bg-[#001F3D] rounded-lg text-white shadow-lg"><History className="h-4 w-4" /></div>
               <span className="text-[10px] font-bold text-[#001F3D] uppercase tracking-widest">Master Archive Matrix</span>
            </div>
-           <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">{completedOrders.length} Terminal Nodes</Badge>
+           <Badge variant="outline" className="bg-white border-slate-200 text-slate-400 font-bold text-[9px] h-8 px-4 uppercase">{(completedOrders || []).length} Terminal Nodes</Badge>
         </div>
 
         <div className="overflow-x-auto">
@@ -321,7 +368,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
               </TableRow>
             </TableHeader>
             <TableBody>
-              {completedOrders.map((order) => (
+              {(completedOrders || []).map((order) => (
                 <TableRow key={order.id} className="hover:bg-slate-50/50 h-24 border-b border-slate-50 transition-colors group">
                   <TableCell className="px-10 font-display font-bold text-sm text-primary uppercase">#{order.id}</TableCell>
                   <TableCell>
@@ -346,7 +393,10 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
                     {order.reworkApprovalStatus === 'PENDING' ? (
                       <Badge className="bg-amber-50 text-amber-600 border-amber-200 px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest animate-pulse">REWORK PENDING</Badge>
                     ) : (
-                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest">{order.status}</Badge>
+                      <Badge className={cn(
+                        "px-4 py-1.5 rounded-full text-[8px] font-black uppercase tracking-widest",
+                        order.status === 'Delivered' ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-700 border-emerald-100"
+                      )}>{order.status}</Badge>
                     )}
                   </TableCell>
                   <TableCell className="text-right pr-10">
@@ -357,7 +407,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
                         {order.reworkApprovalStatus !== 'PENDING' && (
                           <DropdownMenuItem onSelect={() => { setSelectedOrder(order); setIsReworkModalOpen(true); }} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-amber-600"><RotateCcw className="h-4 w-4" /> REQUEST REWORK</DropdownMenuItem>
                         )}
-                        {isAdmin && order.reworkApprovalStatus === 'PENDING' && (
+                        {order.reworkApprovalStatus === 'PENDING' && (
                           <>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onSelect={() => handleApproveRework(order)} className="text-[10px] font-bold uppercase py-3 gap-3 cursor-pointer text-emerald-600"><UserCheck className="h-4 w-4" /> APPROVE REWORK</DropdownMenuItem>
@@ -400,7 +450,7 @@ export function CompletedWorkOrders({ orders, billing, users, onNavigateToOperat
               <div className="flex gap-4">
                  <Button variant="ghost" disabled={isSubmitting} className="flex-1 h-14 rounded-none font-black uppercase text-[10px]" onClick={() => setIsReworkModalOpen(false)}>Abort</Button>
                  <Button disabled={isSubmitting || !reworkReason.trim()} className="flex-[2] h-14 bg-[#001F3D] hover:bg-black text-white rounded-none font-black uppercase text-[10px] shadow-xl flex gap-3 group" onClick={handleRequestRework}>
-                    {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isAdmin ? 'Finalize Rework' : 'Transmit Request'}
+                    {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Execute Request'}
                     <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                  </Button>
               </div>
