@@ -16,9 +16,10 @@ import {
   X,
   Eye,
   Check,
-  Palette
+  Palette,
+  Loader2
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, erpRecoveryProtocol } from '@/lib/utils';
 import { Order, UISettings, PrintLayout } from '@/lib/types';
 import { 
   format, 
@@ -45,23 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { Calendar } from "@/components/ui/calendar";
-import { DateRange } from "react-day-picker";
 import { useToast } from '@/hooks/use-toast';
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogHeader, 
-  DialogTitle, 
-  DialogDescription,
-} from '@/components/ui/dialog';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 
 interface ProductionGanttProps {
   orders: Order[];
@@ -79,20 +64,11 @@ export function ProductionGantt({ orders, uiSettings, onNavigateToOperations }: 
   const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [selectedOrderId, setSelectedOrderId] = useState<string>('all');
   const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>({});
-  const [expandedOps, setExpandedOps] = useState<Record<string, boolean>>({});
-  
-  const [highlightRange, setHighlightRange] = useState<DateRange | undefined>();
-  const [isLayoutSelectOpen, setIsLayoutSelectOpen] = useState(false);
-  const [previewLayoutId, setPreviewLayoutId] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   const filteredOrders = useMemo(() => {
-    const base = selectedOrderId === 'all' ? orders : orders.filter(o => o.id === selectedOrderId);
-    return base;
+    return selectedOrderId === 'all' ? orders : orders.filter(o => o.id === selectedOrderId);
   }, [orders, selectedOrderId]);
-
-  const publishedLayouts = useMemo(() => {
-    return uiSettings?.allLayouts?.filter(l => l.documentType === 'timeline' && !l.isDraft) || [];
-  }, [uiSettings?.allLayouts]);
 
   const timelineInterval = useMemo(() => {
     const start = viewMode === 'month' ? startOfMonth(currentDate) : startOfWeek(currentDate, { weekStartsOn: 1 });
@@ -142,22 +118,52 @@ export function ProductionGantt({ orders, uiSettings, onNavigateToOperations }: 
   const handlePrev = () => setCurrentDate(prev => viewMode === 'month' ? subMonths(prev, 1) : subWeeks(prev, 1));
   const handleNext = () => setCurrentDate(prev => viewMode === 'month' ? addMonths(prev, 1) : addWeeks(prev, 1));
 
+  /**
+   * Institutional PDF Dispatch Protocol
+   * Triggers the native browser print matrix for high-fidelity export.
+   */
+  const handlePrintProtocol = async () => {
+    setIsExporting(true);
+    try {
+      // Small temporal synchronization for DOM stability
+      await new Promise(resolve => setTimeout(resolve, 300));
+      window.print();
+      toast({ title: "Print Matrix Initialized" });
+    } catch (err: any) {
+      console.error('[TIMELINE_PRINT_ERROR]', err);
+      alert('Institutional Print Failure: ' + (err?.message || 'Check browser permissions.'));
+    } finally {
+      setIsExporting(false);
+      erpRecoveryProtocol();
+    }
+  };
+
   return (
-    <div className="flex flex-col h-full bg-slate-50/30 animate-in fade-in duration-500 overflow-hidden font-body">
+    <div className="flex flex-col h-full bg-slate-50/30 animate-in fade-in duration-500 overflow-hidden font-body timeline-print-area">
+      {/* High-Fidelity Header Nodes */}
       <header className="flex flex-col md:flex-row border-b border-slate-200/60 items-center justify-between px-6 py-4 md:h-16 shrink-0 z-40 bg-white/80 backdrop-blur-md gap-6 no-print">
         <div className="flex flex-wrap items-center gap-4 w-full md:w-auto">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-primary/10 rounded-lg"><LayoutGrid className="h-4 w-4 text-primary" /></div>
-            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Timeline</h2>
+            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Production Timeline</h2>
           </div>
           <Select value={selectedOrderId} onValueChange={setSelectedOrderId}>
-            <SelectTrigger className="w-[150px] md:w-[200px] h-9 bg-white border-slate-200 text-[10px] font-bold uppercase rounded-xl"><SelectValue placeholder="Focus Order" /></SelectTrigger>
+            <SelectTrigger className="w-[150px] md:w-[200px] h-9 bg-white border-slate-200 text-[10px] font-bold uppercase rounded-xl">
+              <SelectValue placeholder="Focus Order" />
+            </SelectTrigger>
             <SelectContent className="rounded-xl shadow-2xl">
               <SelectItem value="all" className="text-[10px] font-bold">ALL PROJECTS</SelectItem>
               {orders.map(order => (<SelectItem key={order.id} value={order.id} className="text-[10px] font-bold uppercase">#{order.id}</SelectItem>))}
             </SelectContent>
           </Select>
-          <Button size="sm" className="h-9 rounded-xl bg-[#001F3D] text-white font-bold uppercase text-[9px] px-6" onClick={() => setIsLayoutSelectOpen(true)}><FileDown className="h-3.5 w-3.5 mr-1.5" /> PDF</Button>
+          <Button 
+            disabled={isExporting}
+            className="h-9 rounded-xl bg-[#001F3D] hover:bg-black text-white font-bold uppercase text-[9px] px-6 shadow-lg flex gap-2" 
+            onClick={handlePrintProtocol}
+          >
+            {isExporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
+            GENERATE PDF
+          </Button>
         </div>
 
         <div className="flex items-center gap-4 w-full md:w-auto justify-between">
@@ -173,16 +179,44 @@ export function ProductionGantt({ orders, uiSettings, onNavigateToOperations }: 
         </div>
       </header>
 
-      <div className="flex-1 flex overflow-hidden no-print">
-        <div className="w-48 md:w-[300px] bg-white border-r border-slate-200/60 flex flex-col shrink-0 z-30 shadow-sm">
-          <div className="h-10 border-b border-slate-100 flex items-center px-5 bg-slate-50/50"><span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Project Hierarchy</span></div>
+      {/* PRINT-ONLY HEADER */}
+      <div className="hidden print:block mb-8 shrink-0">
+         <div className="flex justify-between items-end border-b-2 border-[#001F3D] pb-4">
+            <div>
+              <h1 className="text-2xl font-display font-black text-[#001F3D] uppercase tracking-tight">Production Execution Timeline</h1>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.3em] mt-1">{viewMode === 'month' ? format(currentDate, 'MMMM yyyy') : `Week ${format(currentDate, 'w')}, ${format(currentDate, 'yyyy')}`}</p>
+            </div>
+            <div className="text-right">
+               <Badge className="bg-slate-900 text-white border-none rounded-none text-[8px] font-black uppercase px-4 py-1.5">
+                  Filter: {selectedOrderId === 'all' ? 'ALL_PROJECT_THREADS' : `WO_#${selectedOrderId}`}
+               </Badge>
+            </div>
+         </div>
+      </div>
+
+      {/* Main Timeline Matrix */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Hierarchical Project Labels */}
+        <div className="w-48 md:w-[300px] bg-white border-r border-slate-200/60 flex flex-col shrink-0 z-30 shadow-sm print:shadow-none">
+          <div className="h-10 border-b border-slate-100 flex items-center px-5 bg-slate-50/50">
+            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Project Hierarchy</span>
+          </div>
           <ScrollArea className="flex-1">
             <div className="py-2">
               {filteredOrders.map(order => (
-                <div key={order.id}>
-                  <div className={cn("h-11 flex items-center px-3 md:px-5 hover:bg-slate-50 cursor-pointer border-b border-slate-50", expandedOrders[order.id] && "bg-slate-50/50")} onClick={() => setExpandedOrders(prev => ({ ...prev, [order.id]: !prev[order.id] }))}>
-                    <div className="w-5 h-5 flex items-center justify-center mr-2 md:mr-3">{expandedOrders[order.id] ? <ChevronDown className="h-3.5 w-3.5 text-primary" /> : <ChevronRightIcon className="h-3.5 w-3.5 text-slate-300" />}</div>
-                    <span className="text-[9px] md:text-[11px] font-bold text-slate-800 truncate flex-1 uppercase">#{order.id}</span>
+                <div key={order.id} className="timeline-row">
+                  <div 
+                    className={cn(
+                      "h-11 flex items-center px-3 md:px-5 hover:bg-slate-50 cursor-pointer border-b border-slate-50 group",
+                      expandedOrders[order.id] && "bg-slate-50/50"
+                    )} 
+                    onClick={() => setExpandedOrders(prev => ({ ...prev, [order.id]: !prev[order.id] }))}
+                  >
+                    <div className="w-5 h-5 flex items-center justify-center mr-2 md:mr-3 no-print">
+                      {expandedOrders[order.id] ? <ChevronDown className="h-3.5 w-3.5 text-primary" /> : <ChevronRightIcon className="h-3.5 w-3.5 text-slate-300" />}
+                    </div>
+                    <span className="text-[9px] md:text-[11px] font-bold text-slate-800 truncate flex-1 uppercase">#{order.id} - {order.customer}</span>
+                    <Badge variant="outline" className="text-[8px] font-bold border-slate-200 text-slate-400 no-print">{order.progress || 0}%</Badge>
                   </div>
                 </div>
               ))}
@@ -190,7 +224,9 @@ export function ProductionGantt({ orders, uiSettings, onNavigateToOperations }: 
           </ScrollArea>
         </div>
 
+        {/* Temporal Grid Canvas */}
         <div className="flex-1 flex flex-col relative bg-white overflow-hidden">
+          {/* Day/Date Axis */}
           <div className="h-10 border-b border-slate-200/60 flex bg-slate-50/80 sticky top-0 z-30">
             {timelineInterval.map((day, idx) => (
               <div key={idx} className={cn("flex-1 border-r border-slate-200/40 flex flex-col items-center justify-center min-w-0", isToday(day) && "bg-primary/5 border-primary/20")}>
@@ -199,48 +235,50 @@ export function ProductionGantt({ orders, uiSettings, onNavigateToOperations }: 
               </div>
             ))}
           </div>
+
           <ScrollArea className="flex-1">
             <div className="relative h-full min-h-full">
-              <div className="absolute inset-0 flex pointer-events-none">{timelineInterval.map((_, idx) => (<div key={idx} className="flex-1 border-r border-slate-100/50" />))}</div>
-              <div className="absolute top-0 bottom-0 w-px border-l-2 border-dashed border-primary z-20 pointer-events-none" style={todayMarkerStyle} />
+              {/* Grid Background Layers */}
+              <div className="absolute inset-0 flex pointer-events-none">
+                {timelineInterval.map((_, idx) => (<div key={idx} className="flex-1 border-r border-slate-100/50" />))}
+              </div>
+
+              {/* Real-time Today Pointer */}
+              <div className="absolute top-0 bottom-0 w-px border-l-2 border-dashed border-primary z-20 pointer-events-none no-print" style={todayMarkerStyle}>
+                 <div className="absolute top-0 -left-1.5 w-3 h-3 bg-primary rounded-full shadow-[0_0_12px_rgba(var(--primary),0.6)]" />
+              </div>
+
+              {/* Visual Thread Bars */}
               <div className="py-3">
                 {filteredOrders.map(order => {
                   const orderBar = getBarStyles(order.startDate, order.endDate);
                   return (
-                    <div key={order.id} className="h-11 flex items-center relative">
-                      {orderBar && (<div className="absolute flex items-center z-10" style={orderBar}><div className="h-7 w-full rounded-xl bg-slate-900 shadow-lg flex items-center px-3 cursor-pointer" onClick={() => onNavigateToOperations?.(order.id)}><span className="text-[8px] md:text-[9px] font-bold text-white uppercase truncate">WO #{order.id}</span></div></div>)}
+                    <div key={order.id} className="h-11 flex items-center relative timeline-row">
+                      {orderBar && (
+                        <div className="absolute flex items-center z-10" style={orderBar}>
+                          <div 
+                            className="h-7 w-full rounded-xl bg-[#001F3D] shadow-lg flex items-center px-3 cursor-pointer hover:scale-[1.01] transition-transform print:shadow-none" 
+                            onClick={() => onNavigateToOperations?.(order.id)}
+                          >
+                            <span className="text-[8px] md:text-[9px] font-bold text-white uppercase truncate">WO #{order.id} — {order.customer}</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
             </div>
-            <ScrollBar orientation="horizontal" />
+            <ScrollBar orientation="horizontal" className="no-print" />
           </ScrollArea>
         </div>
       </div>
-
-      <Dialog open={isLayoutSelectOpen} onOpenChange={setIsLayoutSelectOpen}>
-        <DialogContent className="max-w-xl bg-white border-none shadow-2xl rounded-[2.5rem] p-6 md:p-10">
-          <DialogHeader className="mb-8">
-            <div className="p-4 bg-primary/10 rounded-2xl w-fit mb-4"><Palette className="h-8 w-8 text-primary" /></div>
-            <DialogTitle className="text-2xl md:text-3xl font-display font-black text-[#001F3D] uppercase">Select Layout</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 gap-4">
-              {publishedLayouts.map(layout => (
-                <button key={layout.id} onClick={() => setPreviewLayoutId(layout.id)} className={cn("flex items-center justify-between p-6 rounded-2xl border-2 transition-all", previewLayoutId === layout.id ? "border-primary bg-primary/5" : "border-slate-100 hover:border-slate-200")}>
-                  <div className="text-left"><span className="text-sm font-black uppercase text-slate-900">{layout.name}</span></div>
-                  {previewLayoutId === layout.id && <Check className="h-5 w-5 text-primary" />}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-col sm:flex-row gap-4 pt-6">
-              <Button variant="ghost" className="flex-1 h-14 rounded-2xl font-bold uppercase text-[10px]" onClick={() => setIsLayoutSelectOpen(false)}>Abort</Button>
-              <Button disabled={!previewLayoutId} className="flex-[2] h-14 bg-[#001F3D] text-white rounded-2xl font-bold uppercase text-[10px]" onClick={() => {/* handleConvertPDF() */}}>EXECUTE</Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      
+      {/* PRINT-ONLY FOOTER */}
+      <footer className="hidden print:flex items-center justify-between pt-6 border-t-2 border-slate-100 mt-auto shrink-0">
+         <p className="text-[8px] font-bold text-slate-300 uppercase tracking-[0.5em]">DATUM AXIS TECHNOLOGIES • Institutional Fidelity Matrix v2.4</p>
+         <p className="text-[8px] font-bold text-slate-400 uppercase">Released: {new Date().toLocaleString()}</p>
+      </footer>
     </div>
   );
 }
