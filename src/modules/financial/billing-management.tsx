@@ -66,7 +66,14 @@ import {
   ImageIcon,
   Loader2,
   FileDown,
-  FileSignature
+  FileSignature,
+  ShieldCheck,
+  ShieldAlert,
+  CalendarCheck,
+  MessageCircleMore,
+  AlertTriangle,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel, UISettings, BillingLineItem, InventoryItem, ViewType, NumberSeries, ProductMaster, PrintLayout, LayoutElement, BillingTemplate, AdditionalCharge } from '@/lib/types';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
@@ -1231,7 +1238,7 @@ const FullPageEditor = ({
                 )}
               </Card>
             )}
-            <Card className="p-8 bg-white dark:bg-card border-slate-200 dark:border-border shadow-xl rounded-2xl space-y-8"><div className="flex items-center gap-3 border-b pb-4"><div className="p-2 bg-primary/10 rounded-lg text-primary"><ShieldCheck className="h-5 w-5" /></div><h3 className="text-xs font-black uppercase text-slate-900 tracking-widest">Authorized Signatory</h3></div><div className="flex flex-col items-center gap-6 text-center"><div className="relative group w-full h-32 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center p-4">{!isDeliveryChallan && (uiSettings.signatorySignature || formData.signatorySignature) ? (<img src={uiSettings.signatorySignature || formData.signatorySignature} className="max-h-full max-w-full object-contain" alt="Signatory" />) : (<div className="flex flex-col items-center gap-2 opacity-20"><FileSignature className="h-10 w-10" /><span className="text-[8px] font-black uppercase tracking-widest">{isDeliveryChallan ? 'Authorized Signature & Stamp' : 'No Signature'}</span></div>)}</div><div className="space-y-1"><p className="text-[11px] font-black uppercase text-[#001F3D]">{isDeliveryChallan ? '' : (uiSettings.signatoryName || formData.signatoryName || 'UNSET')}</p><p className="text-[8px] font-bold text-slate-400 uppercase">{isDeliveryChallan ? 'Authorized Signature & Stamp' : (uiSettings.signatoryDesignation || formData.signatoryDesignation || 'Authorized Signatory')}</p></div></div></Card>
+            <Card className="p-8 bg-white dark:bg-card border-slate-200 dark:border-border shadow-xl rounded-2xl space-y-8"><div className="flex items-center gap-3 border-b pb-4"><div className="p-2 bg-primary/10 rounded-lg text-primary"><ShieldCheck className="h-5 w-5" /></div><h3 className="text-xs font-black uppercase text-slate-900 tracking-widest">Authorized Signatory</h3></div><div className="flex flex-col items-center gap-6 text-center"><div className="relative group w-full h-32 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center p-4">{!isDeliveryChallan && (uiSettings.signatorySignature || formData.signatorySignature) ? (<img src={uiSettings.signatorySignature || formData.signatorySignature} className="max-h-full max-w-full object-contain" alt="Signatory" />) : (<div className="flex flex-col items-center gap-2 opacity-20"><FileSignature className="h-10 w-10" /><span className="text-[8px] font-black uppercase tracking-widest">{isDeliveryChallan ? 'Authorized Signature & Stamp' : 'No Signature'}</span></div>)}</div><div className="space-y-1"><p className="text-[11px] font-black uppercase text-[#001F3D]">{isDeliveryChallan ? '' : (uiSettings.signatoryName || formData.signatoryName || 'UNSET')}</p><p className="text-[8px] font-bold text-slate-400 uppercase">{isDeliveryChallan ? 'Authorized Signature & Stamp' : (uiSettings.signatoryDesignation || record.signatoryDesignation || 'Authorized Signatory')}</p></div></div></Card>
           </div>
         </div>
       </div>
