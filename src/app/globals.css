@@ -76,7 +76,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm;
+    margin: 10mm !important;
   }
   body {
     -webkit-print-color-adjust: exact;
@@ -96,6 +96,14 @@
   }
   .break-inside-avoid {
     break-inside: avoid;
+  }
+  .quotation-print-sheet {
+    border: 1px solid #0B3B73 !important;
+    padding: 8mm !important;
+    min-height: calc(297mm - 20mm) !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
   }
 }
 

@@ -54,6 +54,7 @@ import {
   RotateCcw,
   Settings2,
   RefreshCw,
+  MoreHorizontal as Dots,
   Maximize2,
   Send,
   User,
@@ -62,39 +63,72 @@ import {
   CreditCard,
   FileSpreadsheet,
   Users,
-  ShieldAlert,
-  FileSignature,
-  Wallet,
-  ShieldCheck,
-  Eye,
-  Archive,
-  AlertTriangle,
-  MessageCircleMore,
-  CalendarCheck,
-  CircleDot,
   ImageIcon,
   Loader2,
-  FileDown
+  FileDown,
+  FileSignature
 } from 'lucide-react';
-import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel, UISettings, BillingLineItem, ProductMaster, AdditionalCharge, BillingTemplate, PrintLayout, JobWork, NumberSeries, InventoryItem, DropdownOption } from '@/lib/types';
+import { Customer, Vendor, BillingRecord, Order, SystemUser, PermissionLevel, UISettings, BillingLineItem, InventoryItem, ViewType, NumberSeries, ProductMaster, PrintLayout, LayoutElement, BillingTemplate, AdditionalCharge } from '@/lib/types';
 import { cn, getFinancialYear, formatDocNumber, erpRecoveryProtocol } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Switch } from '@/components/ui/switch';
+import { useToast } from '@/hooks/use-toast';
 import { DatePicker } from '@/components/ui/date-picker';
-import { useFirestore, useFirebase, useMemoFirebase, useCollection } from '@/firebase';
+import { Textarea } from '@/components/ui/textarea';
+import { 
+  parseISO, 
+  startOfMonth, 
+  endOfMonth, 
+  isWithinInterval, 
+  format, 
+  startOfToday, 
+  getDaysInMonth,
+  getDate,
+  isValid,
+  subMonths,
+  isAfter,
+  differenceInDays
+} from 'date-fns';
+import { Switch } from '@/components/ui/switch';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useFirestore, setDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking, useFirebase, useMemoFirebase, useCollection } from '@/firebase';
 import { doc, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Area, AreaChart, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, BarChart, Bar, Cell } from 'recharts';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
-import { useToast } from '@/hooks/use-toast';
-import { parseISO, isValid, isAfter, startOfToday, differenceInDays, format } from 'date-fns';
+
+const DOCUMENT_TYPES = [
+  { id: 'quotation', label: 'QUOTATION', icon: Box, prefix: 'QT' },
+  { id: 'proforma', label: 'PROFORMA', icon: FileCheck, prefix: 'PFI' },
+  { id: 'invoice', label: 'SALE INV', icon: FileText, prefix: 'INV' },
+  { id: 'purchase_invoice', label: 'PUR INV', icon: ShoppingCart, prefix: 'PI' },
+  { id: 'delivery_challan', label: 'CHALLAN', icon: Truck, prefix: 'DC' },
+  { id: 'purchase_order', label: 'PUR ORDER', icon: FileBadge, prefix: 'PO' },
+  { id: 'sale_order', label: 'SALE ORDER', icon: FileSpreadsheet, prefix: 'SO' },
+  { id: 'credit_note', label: 'CR NOTE', icon: ArrowDownLeft, prefix: 'CN' },
+  { id: 'debit_note', label: 'DB NOTE', icon: ArrowUpRight, prefix: 'DN' },
+  { id: 'inward_payment', label: 'INWARD PAY', icon: ArrowDownLeft, prefix: 'REC' },
+  { id: 'outward_payment', label: 'OUTWARD PAY', icon: ArrowUpRight, prefix: 'PAY' },
+];
+
+const DEFAULT_PREFIXES: Record<string, string> = {
+  'quotation': 'QT',
+  'invoice': 'INV',
+  'proforma': 'PFI',
+  'delivery_challan': 'DC',
+  'purchase_order': 'PO',
+  'sale_order': 'SO',
+  'purchase_invoice': 'PI',
+  'credit_note': 'CN',
+  'debit_note': 'DN',
+  'inward_payment': 'REC',
+  'outward_payment': 'PAY'
+};
 
 function numberToWords(num: number): string {
   if (num === 0) return "RUPEES ZERO ONLY";
@@ -115,20 +149,6 @@ function numberToWords(num: number): string {
   return (result + " ONLY").trim().replace(/\s+/g, ' ');
 }
 
-const DEFAULT_PREFIXES: Record<string, string> = {
-  'quotation': 'QT',
-  'invoice': 'INV',
-  'proforma': 'PFI',
-  'delivery_challan': 'DC',
-  'purchase_order': 'PO',
-  'sale_order': 'SO',
-  'purchase_invoice': 'PI',
-  'credit_note': 'CN',
-  'debit_note': 'DN',
-  'inward_payment': 'REC',
-  'outward_payment': 'PAY'
-};
-
 const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<BillingRecord>, layout: PrintLayout, uiSettings: UISettings }) => {
   const isRevisedState = (parseInt(record.revisionNumber || '0', 10) > 0) || (record.status === 'Revised');
   const isDraft = record.status === 'Draft';
@@ -139,13 +159,20 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
 
   const getSectionContent = (id: string) => {
     switch (id) {
-      case 'logo': return <div className="w-full h-full flex items-center justify-center p-2">{(record.companyLogo || uiSettings.brandLogo) && <img src={record.companyLogo || uiSettings.brandLogo} className="max-h-full max-w-full object-contain" alt="Logo" />}</div>;
+      case 'logo': return <div className="w-full h-full flex items-center justify-center p-2">{(uiSettings.brandLogo || record.companyLogo) && <img src={uiSettings.brandLogo || record.companyLogo} className="max-h-full max-w-full object-contain" alt="Logo" />}</div>;
       case 'companyInfo': return (
-        <div className="space-y-0.5 leading-tight uppercase font-bold text-slate-700">
-           <p className="text-[1.2em] font-black text-[#001F3D]">{record.companyName || uiSettings.erpCompanyName}</p>
-           <p className="text-[0.7em] text-primary">{record.companyTagline || uiSettings.erpTagline}</p>
-           <p className="text-[0.7em] text-slate-500 mt-1 whitespace-pre-wrap">{record.companyAddress || uiSettings.erpAddress}</p>
-           <p className="text-[0.7em] text-slate-900 mt-1">GSTIN: {record.companyGst || uiSettings.erpGstNumber}</p>
+        <div className="space-y-1 leading-tight uppercase font-bold text-slate-700">
+           <p className="text-[1.2em] font-black text-[#001F3D]">{uiSettings.erpCompanyName || record.companyName}</p>
+           {uiSettings.erpTagline && <p className="text-[0.7em] text-primary tracking-widest">{uiSettings.erpTagline}</p>}
+           <p className="text-[0.7em] text-slate-500 mt-2 whitespace-pre-line break-words leading-relaxed">{uiSettings.erpAddress}</p>
+           <div className="flex flex-wrap gap-x-4 mt-2 text-[0.7em] text-slate-900 font-black">
+              {uiSettings.erpGstNumber && <span>GSTIN: {uiSettings.erpGstNumber}</span>}
+              {uiSettings.erpPanNumber && <span>PAN: {uiSettings.erpPanNumber}</span>}
+           </div>
+           <div className="flex flex-wrap gap-x-4 text-[0.7em] text-slate-900 font-bold">
+              {uiSettings.erpEmail && <span>EMAIL: {uiSettings.erpEmail}</span>}
+              {uiSettings.erpContactNumber && <span>PHONE: {uiSettings.erpContactNumber}</span>}
+           </div>
         </div>
       );
       case 'title': return <h2 className="font-display font-black uppercase text-[#001F3D]">{isDeliveryChallan ? 'DELIVERY CHALLAN' : record.type?.replace('_', ' ')}</h2>;
@@ -157,14 +184,14 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
       case 'billTo': return (
         <div className="space-y-1 text-slate-700 uppercase">
            <p className="text-[11px] font-black text-[#001F3D]">{record.customerName || record.customer}</p>
-           <p className="text-[9px] font-medium leading-relaxed whitespace-pre-wrap">{record.address}</p>
+           <p className="text-[9px] font-medium leading-relaxed whitespace-pre-line break-words">{record.address}</p>
            <p className="text-[9px] font-black text-slate-900 mt-2">GST: {record.gstNumber || '---'}</p>
         </div>
       );
       case 'shipTo': return (
         <div className="space-y-1 text-slate-700 uppercase">
            <p className="text-[11px] font-black text-[#001F3D]">Shipping Address</p>
-           <p className="text-[9px] font-medium leading-relaxed whitespace-pre-wrap">{record.shipTo || record.address}</p>
+           <p className="text-[9px] font-medium leading-relaxed whitespace-pre-line break-words">{record.shipTo || record.address}</p>
         </div>
       );
       case 'productMatrix': 
@@ -290,17 +317,17 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
         <div className="space-y-1">
            <h4 className="text-[10px] font-black uppercase tracking-widest text-[#001F3D] border-l-4 border-emerald-500 pl-2 mb-1">BANK SETTLEMENT MATRIX</h4>
            <div className="text-[9px] text-slate-700 font-bold uppercase">
-              <p>{record.erpBankName || uiSettings.erpBankName}</p>
-              <p>A/C: {record.erpBankAccountNumber || uiSettings.erpBankAccountNumber}</p>
-              <p>IFSC: {record.erpBankIFSC || uiSettings.erpBankIFSC}</p>
-              <p>Branch: {record.erpBankBranch || uiSettings.erpBankBranch}</p>
+              <p>{uiSettings.erpBankName || record.erpBankName}</p>
+              <p>A/C: {uiSettings.erpBankAccountNumber || record.erpBankAccountNumber}</p>
+              <p>IFSC: {uiSettings.erpBankIFSC || record.erpBankIFSC}</p>
+              <p>Branch: {uiSettings.erpBankBranch || record.erpBankBranch}</p>
            </div>
         </div>
       );
       case 'signature': return (
         <div className="flex flex-col items-center gap-2">
-           {!isDeliveryChallan && (record.signatorySignature || uiSettings.signatorySignature) ? <img src={record.signatorySignature || uiSettings.signatorySignature} className="max-h-16 object-contain" alt="Signatory" /> : <div className="h-16 w-32 border-2 border-dashed border-slate-100 flex items-center justify-center text-[7px] font-black text-slate-200 uppercase tracking-widest">Authorized Signature & Stamp</div>}
-           <div className="text-center"><p className="text-[10px] font-black uppercase">{isDeliveryChallan ? '' : (record.signatoryName || uiSettings.signatoryName || 'UNSET')}</p><p className="text-[8px] font-bold text-slate-400 uppercase">{isDeliveryChallan ? 'Authorized Signature & Stamp' : (record.signatoryDesignation || uiSettings.signatoryDesignation || 'Authorized Signatory')}</p></div>
+           {!isDeliveryChallan && (uiSettings.signatorySignature || record.signatorySignature) ? <img src={uiSettings.signatorySignature || record.signatorySignature} className="max-h-16 object-contain" alt="Signatory" /> : <div className="h-16 w-32 border-2 border-dashed border-slate-100 flex items-center justify-center text-[7px] font-black text-slate-200 uppercase tracking-widest text-center">Authorized Signature & Stamp</div>}
+           <div className="text-center"><p className="text-[10px] font-black uppercase">{isDeliveryChallan ? '' : (uiSettings.signatoryName || record.signatoryName || 'UNSET')}</p><p className="text-[8px] font-bold text-slate-400 uppercase">{isDeliveryChallan ? 'Authorized Signature & Stamp' : (uiSettings.signatoryDesignation || record.signatoryDesignation || 'Authorized Signatory')}</p></div>
         </div>
       );
       case 'watermark': return (
@@ -308,10 +335,10 @@ const DynamicA4Renderer = ({ record, layout, uiSettings }: { record: Partial<Bil
           className="absolute inset-0 flex items-center justify-center pointer-events-none z-0"
           style={{ opacity: layout.sections.find(s => s.id === 'watermark')?.opacity || 0.05 }}
         >
-          <img src={record.companyLogo || uiSettings.brandLogo} className="w-[120mm] h-[120mm] object-contain grayscale opacity-10" alt="Watermark" />
+          {(uiSettings.brandLogo || record.companyLogo) && <img src={uiSettings.brandLogo || record.companyLogo} className="w-[120mm] h-[120mm] object-contain grayscale opacity-10" alt="Watermark" />}
         </div>
       );
-      case 'footer': return <div className="w-full text-center py-4 border-t border-slate-100"><p className="text-[7px] font-bold text-slate-300 uppercase tracking-[0.5em]">{record.companyName || uiSettings.erpCompanyName} • Institutional Fidelity v2.4</p></div>;
+      case 'footer': return <div className="w-full text-center py-4 border-t border-slate-100"><p className="text-[7px] font-bold text-slate-300 uppercase tracking-[0.5em]">{uiSettings.erpCompanyName || record.companyName || 'DATUM AXIS'} • Institutional Fidelity v2.4</p></div>;
       default: return null;
     }
   };
@@ -1202,12 +1229,10 @@ const FullPageEditor = ({
                 )}
               </Card>
             )}
-            <Card className="p-8 bg-white dark:bg-card border-slate-200 dark:border-border shadow-xl rounded-2xl space-y-8"><div className="flex items-center gap-3 border-b pb-4"><div className="p-2 bg-primary/10 rounded-lg text-primary"><ShieldCheck className="h-5 w-5" /></div><h3 className="text-xs font-black uppercase text-slate-900 tracking-widest">Authorized Signatory</h3></div><div className="flex flex-col items-center gap-6 text-center"><div className="relative group w-full h-32 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center p-4">{!isDeliveryChallan && (formData.signatorySignature || uiSettings.signatorySignature) ? (<img src={formData.signatorySignature || uiSettings.signatorySignature} className="max-h-full max-w-full object-contain" alt="Signatory" />) : (<div className="flex flex-col items-center gap-2 opacity-20"><FileSignature className="h-10 w-10" /><span className="text-[8px] font-black uppercase tracking-widest">{isDeliveryChallan ? 'Authorized Signature & Stamp' : 'No Signature'}</span></div>)}</div><div className="space-y-1"><p className="text-[11px] font-black uppercase text-[#001F3D]">{isDeliveryChallan ? '' : (formData.signatoryName || uiSettings.signatoryName || 'UNSET')}</p><p className="text-[8px] font-bold text-slate-400 uppercase">{isDeliveryChallan ? 'Authorized Signature & Stamp' : (formData.signatoryDesignation || uiSettings.signatoryDesignation || 'Authorized Signatory')}</p></div></div></Card>
+            <Card className="p-8 bg-white dark:bg-card border-slate-200 dark:border-border shadow-xl rounded-2xl space-y-8"><div className="flex items-center gap-3 border-b pb-4"><div className="p-2 bg-primary/10 rounded-lg text-primary"><ShieldCheck className="h-5 w-5" /></div><h3 className="text-xs font-black uppercase text-slate-900 tracking-widest">Authorized Signatory</h3></div><div className="flex flex-col items-center gap-6 text-center"><div className="relative group w-full h-32 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center p-4">{!isDeliveryChallan && (uiSettings.signatorySignature || formData.signatorySignature) ? (<img src={uiSettings.signatorySignature || formData.signatorySignature} className="max-h-full max-w-full object-contain" alt="Signatory" />) : (<div className="flex flex-col items-center gap-2 opacity-20"><FileSignature className="h-10 w-10" /><span className="text-[8px] font-black uppercase tracking-widest">{isDeliveryChallan ? 'Authorized Signature & Stamp' : 'No Signature'}</span></div>)}</div><div className="space-y-1"><p className="text-[11px] font-black uppercase text-[#001F3D]">{isDeliveryChallan ? '' : (uiSettings.signatoryName || formData.signatoryName || 'UNSET')}</p><p className="text-[8px] font-bold text-slate-400 uppercase">{isDeliveryChallan ? 'Authorized Signature & Stamp' : (uiSettings.signatoryDesignation || formData.signatoryDesignation || 'Authorized Signatory')}</p></div></div></Card>
           </div>
         </div>
       </div>
-      <Dialog open={isConfirmCloseOpen} onOpenChange={setIsConfirmCloseOpen}><DialogContent className="max-w-md bg-white p-0 rounded-none overflow-hidden border-none shadow-2xl"><DialogHeader className="p-10 bg-[#001F3D] text-white flex flex-row items-center gap-6"><AlertTriangle className="h-12 w-12 text-amber-500" /><DialogTitle className="text-2xl font-display font-black uppercase">Unsaved Changes</DialogTitle></DialogHeader><div className="p-10 space-y-8"><p className="text-sm font-medium text-slate-600">Discard unsaved changes and close this document?</p><div className="flex gap-4"><Button variant="ghost" className="flex-1 rounded-none h-14 font-black uppercase text-[10px] text-slate-400" onClick={() => setIsConfirmCloseOpen(false)}>Cancel</Button><Button className="flex-1 bg-red-600 text-white rounded-none h-14 font-black uppercase text-[10px] shadow-lg shadow-red-600/20" onClick={() => { erpRecoveryProtocol(); onBack(); }}>Discard & Close</Button></div></div></DialogContent></Dialog>
-      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
     </div>
   );
 };
@@ -1257,16 +1282,10 @@ export function BillingManagement({
   const [formData, setFormData] = useState<Partial<BillingRecord>>({});
   const [duplicateWODialog, setDuplicateWODialog] = useState<{ record: BillingRecord, existingId: string } | null>(null);
 
-  const isSalesInvoice = initialTab === 'invoice';
-  const isAccountReceivable = initialTab === 'inward_payment';
-  const isAccountPayable = initialTab === 'outward_payment';
-
   const purchaseOrders = useMemo(() => (records || []).filter(r => r.type === 'purchase_order'), [records]);
   const quotations = useMemo(() => (records || []).filter(r => r.type === 'quotation'), [records]);
   const salesInvoices = useMemo(() => (records || []).filter(r => r.type === 'invoice'), [records]);
   const proformaInvoices = useMemo(() => (records || []).filter(r => r.type === 'proforma'), [records]);
-
-  const isGstApplicable = useMemo(() => formData.taxMode !== 'WITHOUT_GST', [formData.taxMode]);
 
   const showDiscount = useMemo(() => {
     const type = formData.type || initialTab;
@@ -1316,7 +1335,7 @@ export function BillingManagement({
     setIsViewMode(isView);
     if (record) { setEditingRecordId(record.id); setFormData(record); }
     else {
-      setEditingRecordId(null); const fy = getFinancialYear(); const seriesKey = `${type}_${fy}`; const series = uiSettings.numberSeries?.[seriesKey];
+      const fy = getFinancialYear(); const seriesKey = `${type}_${fy}`; const series = uiSettings.numberSeries?.[seriesKey];
       let initialNumber = "";
       if (series) {
          const fyRecords = (records || []).filter(r => r.type === type && (r.number || '').startsWith(fy));
@@ -1746,7 +1765,107 @@ export function BillingManagement({
           </div>
         </DialogContent>
       </Dialog>
-      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">{activeDesignerTemplate ? (<DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />) : (<div className="p-[8mm] space-y-6 relative bg-white min-h-[297mm] flex flex-col"><header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5"><div className="flex gap-6 items-start">{(formData.companyLogo || uiSettings.brandLogo) && <img src={formData.companyLogo || uiSettings.brandLogo} className="w-20 h-20 object-contain" alt="" />}<div className="space-y-1"><h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{formData.companyName || uiSettings.erpCompanyName}</h1><p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{formData.companyTagline || uiSettings.erpTagline}</p></div></div><div className="text-right"><h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2><p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p></div></header><div className="border border-slate-200 mt-10"><table className="w-full border-collapse"><thead className="bg-[#001F3D] text-white"><tr className="text-[7px] font-black uppercase tracking-wider"><th className="p-2 text-center w-[10mm]">SR.</th><th className="p-2 text-left">DESCRIPTION</th><th className="p-2 text-center w-[18mm]">HSN</th><th className="p-2 text-center w-[12mm]">QTY</th>{formData.type !== 'delivery_challan' && (<><th className="p-2 text-right w-[24mm] pr-2">RATE</th>{isGstApplicable && <th className="p-2 text-center w-[12mm]">GST</th>}<th className="p-2 text-right w-[24mm] pr-4">TOTAL</th></>)}{formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}</tr></thead><tbody>{(formData.items || []).map((item, idx) => (<tr key={item.id} className="border-b border-slate-100 align-top"><td className="p-2 text-center text-[9px] text-slate-400">{idx + 1}</td><td className="p-2 font-bold text-[10px] uppercase text-[#001F3D]">{item.description}</td><td className="p-2 text-center text-[9px] font-code">{item.hsn}</td><td className="p-2 text-center text-[#001F3D]">{item.qty}</td>{formData.type !== 'delivery_challan' && (<><td className="p-2 text-right pr-2 text-[#001F3D] font-bold">₹ {item.price?.toLocaleString()}</td>{isGstApplicable && <td className="p-2 text-center text-[9px]">{item.gstRate}%</td>}<td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString()}</td></>)}{formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}</tr>))}</tbody></table></div><div className="mt-auto pt-20 flex justify-end"><div className="w-64 text-center space-y-6">{uiSettings?.signatorySignature && <img src={uiSettings.signatorySignature} alt="Signature" className="h-16 mx-auto object-contain" />}<div className="border-t-2 border-slate-900 pt-1"><p className="text-[9px] font-black uppercase text-[#001F3D] leading-none">Authorized Signatory</p><p className="text-[9px] font-bold text-slate-400 uppercase mt-1">{uiSettings?.signatoryName}</p></div></div></div></div>)}</div>
+      
+      <div id="quotation-print-matrix" ref={printRef} className="hidden fixed left-0 top-0 w-[210mm] min-h-[297mm] bg-white text-black font-sans p-0 m-0 print-matrix z-[1000] print:block print:relative print:z-auto">
+        <div className="quotation-print-sheet">
+          {activeDesignerTemplate ? (
+            <DynamicA4Renderer record={formData} layout={activeDesignerTemplate} uiSettings={uiSettings} />
+          ) : (
+            <div className="flex flex-col h-full space-y-6">
+              <header className="flex justify-between items-start border-b-2 border-[#001F3D] pb-5">
+                <div className="flex gap-6 items-start">
+                  {(uiSettings.brandLogo || formData.companyLogo) && <img src={uiSettings.brandLogo || formData.companyLogo} className="w-24 h-24 object-contain" alt="Logo" />}
+                  <div className="space-y-1">
+                    <h1 className="text-xl font-black uppercase leading-none text-[#001F3D]">{uiSettings.erpCompanyName || formData.companyName || 'DATUM AXIS'}</h1>
+                    {uiSettings.erpTagline && <p className="text-[8px] font-bold text-primary uppercase tracking-[0.3em] mt-1">{uiSettings.erpTagline}</p>}
+                    <p className="text-[8px] text-slate-500 uppercase mt-2 whitespace-pre-line break-words max-w-[400px] leading-relaxed">{uiSettings.erpAddress}</p>
+                    <div className="flex flex-wrap gap-x-3 text-[8px] font-bold text-slate-900 uppercase mt-1">
+                      {uiSettings.erpGstNumber && <span>GSTIN: {uiSettings.erpGstNumber}</span>}
+                      {uiSettings.erpPanNumber && <span>PAN: {uiSettings.erpPanNumber}</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right space-y-2">
+                  <h2 className="text-2xl font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'DELIVERY CHALLAN' : formData.type?.replace('_', ' ')}</h2>
+                  <p className="text-xs font-bold text-primary font-code uppercase">#{formData.number}</p>
+                  <div className="text-[9px] font-bold text-slate-400 uppercase">
+                    <p>DATE: {formData.date}</p>
+                    {formData.dueDate && <p>DUE DATE: {formData.dueDate}</p>}
+                  </div>
+                </div>
+              </header>
+
+              <div className="flex-1 overflow-hidden border border-slate-200">
+                <table className="w-full border-collapse">
+                  <thead className="bg-slate-50">
+                    <tr className="text-[8px] font-black uppercase tracking-wider border-b border-slate-200">
+                      <th className="p-2 text-center w-[10mm] border-r">SR.</th>
+                      <th className="p-2 text-left border-r">DESCRIPTION</th>
+                      <th className="p-2 text-center w-[18mm] border-r">HSN</th>
+                      <th className="p-2 text-center w-[12mm] border-r">QTY</th>
+                      {formData.type !== 'delivery_challan' && (
+                        <>
+                          <th className="p-2 text-right w-[24mm] pr-2 border-r">RATE</th>
+                          {formData.taxMode !== 'WITHOUT_GST' && <th className="p-2 text-center w-[12mm] border-r">GST</th>}
+                          <th className="p-2 text-right w-[24mm] pr-4">TOTAL</th>
+                        </>
+                      )}
+                      {formData.type === 'delivery_challan' && <th className="p-2 text-left">REMARKS</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(formData.items || []).map((item, idx) => (
+                      <tr key={item.id} className="border-b border-slate-100 align-top">
+                        <td className="p-2 text-center text-[9px] text-slate-400 border-r">{idx + 1}</td>
+                        <td className="p-2 font-bold text-[10px] uppercase text-[#001F3D] border-r">{item.description}</td>
+                        <td className="p-2 text-center text-[9px] font-code border-r">{item.hsn}</td>
+                        <td className="p-2 text-center text-[#001F3D] border-r">{item.qty}</td>
+                        {formData.type !== 'delivery_challan' && (
+                          <>
+                            <td className="p-2 text-right pr-2 text-[#001F3D] font-bold border-r">₹ {item.price?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                            {formData.taxMode !== 'WITHOUT_GST' && <td className="p-2 text-center text-[9px] border-r">{item.gstRate}%</td>}
+                            <td className="p-2 text-right pr-4 text-[10px] font-black text-[#001F3D]">₹ {item.total?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                          </>
+                        )}
+                        {formData.type === 'delivery_challan' && <td className="p-2 text-[8px] text-slate-500 italic">{item.remarks || '---'}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <footer className="pt-10 border-t border-slate-200">
+                <div className="grid grid-cols-2 gap-10">
+                  <div className="space-y-4">
+                    {formData.type !== 'delivery_challan' && uiSettings.erpBankName && (
+                      <div className="space-y-1">
+                        <h4 className="text-[9px] font-black uppercase text-slate-900 border-b border-slate-100 pb-0.5 mb-1">Bank Details</h4>
+                        <div className="text-[8px] font-bold text-slate-600 uppercase">
+                          <p>{uiSettings.erpBankName}</p>
+                          <p>A/C: {uiSettings.erpBankAccountNumber}</p>
+                          <p>IFSC: {uiSettings.erpBankIFSC}</p>
+                          <p>BRANCH: {uiSettings.erpBankBranch}</p>
+                        </div>
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <h4 className="text-[9px] font-black uppercase text-slate-900 border-b border-slate-100 pb-0.5 mb-1">Terms & Conditions</h4>
+                      <p className="text-[8px] text-slate-500 whitespace-pre-line leading-relaxed">{formData.terms || 'Standard terms apply.'}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-center justify-end text-center space-y-4">
+                    {formData.type !== 'delivery_challan' && uiSettings.signatorySignature && <img src={uiSettings.signatorySignature} className="max-h-16 object-contain" alt="Signature" />}
+                    <div className="border-t-2 border-slate-900 pt-1 w-48">
+                      <p className="text-[10px] font-black uppercase text-[#001F3D]">{formData.type === 'delivery_challan' ? 'AUTHORIZED SIGNATURE' : (uiSettings.signatoryName || 'Authorized Signatory')}</p>
+                      <p className="text-[8px] font-bold text-slate-400 uppercase">{formData.type === 'delivery_challan' ? '& STAMP' : uiSettings.signatoryDesignation}</p>
+                    </div>
+                  </div>
+                </div>
+              </footer>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
-};
+}
